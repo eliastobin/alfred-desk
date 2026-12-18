@@ -46,6 +46,27 @@ logging.getLogger("httpx").setLevel(logging.WARNING)
 
 LOCAL_URL = os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/")
 VISION_MODEL = os.environ.get("ULTRON_VISION_MODEL", "qwen3.5:2b")
+# Used when VISION_MODEL isn't pulled in Ollama (a 404 hung the screen tool in a loop).
+VISION_FALLBACKS = ("qwen3.5:2b", "gemma4:12b", "gemma4", "qwen2.5vl", "llava")
+_vision_pick: list[str] = []
+
+
+def _vision_model() -> str:
+    """VISION_MODEL if Ollama has it, else the first installed fallback (checked once)."""
+    if _vision_pick:
+        return _vision_pick[0]
+    try:
+        have = {
+            m.get("name", "")
+            for m in httpx.get(f"{LOCAL_URL}/api/tags", timeout=5).json().get("models", [])
+        }
+    except Exception:
+        return VISION_MODEL
+    for name in (VISION_MODEL, *VISION_FALLBACKS):
+        if name in have or f"{name}:latest" in have:
+            _vision_pick.append(name)
+            return name
+    return VISION_MODEL
 # Loading the model takes ~17-50 s; kept loaded it answers in ~5 s. It holds
 # ~2.7 GB of the GPU's 4 GB while loaded. ponytail: "-1" (always loaded) by
 # default; set ULTRON_VISION_KEEP=30m to free the GPU for games after 30 idle minutes.
@@ -174,6 +195,22 @@ TOOLS = [
     ),
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
+
+
+_SCREEN_WORDS = (
+    r"\b(screen|display|monitor|window|tab|page|looking at|on my (pc|laptop|computer)|dekh|"
+    r"see this|can you see|what do you see|what('s| is) (this|that)|watermark|logo|icon|"
+    r"(top|bottom)[- ]?(left|right|corner)|corner|wallpaper|desktop|popup|pop-up|error message)\b"
+)
+
+
+def _vision_on() -> bool:
+    try:
+        from ultron.server.ultron_brain import _VISION
+
+        return bool(_VISION.get("on"))
+    except Exception:
+        return False
 
 
 def _asked(said: str, pattern: str) -> bool:
@@ -361,7 +398,7 @@ def _warm_vision() -> None:
         httpx.post(
             f"{LOCAL_URL}/api/generate",
             json={
-                "model": VISION_MODEL,
+                "model": _vision_model(),
                 "keep_alive": VISION_KEEP,
                 "options": {
                     "num_ctx": 8192,
@@ -449,7 +486,7 @@ def read_screen(question: str) -> str:
         f"{LOCAL_URL}/api/chat",
         timeout=180,
         json={
-            "model": VISION_MODEL,
+            "model": _vision_model(),
             "stream": False,
             "think": False,
             "keep_alive": VISION_KEEP,
@@ -737,15 +774,21 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return _untrusted("weather, inbox, calendar and news", brief)
 
     if name == "read_screen":
-        if not _asked(
-            said,
-            r"\b(screen|display|monitor|window|looking at|on my (pc|laptop|computer)|dekh|see this|what('s| is) this)\b",
-        ):
-            return "Only look at the screen when the user asks about their screen."
-        # The local model's answer goes straight to the user; the cloud model never sees it.
+        # Read-only: one screenshot to the LOCAL vision model; no mouse or keyboard.
+        # Every outcome is a "final" answer, so the model can't retry it in a loop.
+        if not (_vision_on() or _asked(said, _SCREEN_WORDS)):
+            return {
+                "final": "I can't see your screen right now, sir. "
+                "Ask me about your screen, or turn on Vision Mode."
+            }
+        try:
+            seen = read_screen(str(args.get("question", "") or said))
+        except Exception as exc:
+            logger.warning("read_screen failed: %s", exc)
+            seen = ""
         return {
-            "final": read_screen(str(args.get("question", "")))
-            or "I couldn't make out the screen."
+            "final": seen
+            or "I can't see your screen right now, sir. The local vision model isn't answering."
         }
 
     if name == "media_control":
@@ -902,7 +945,7 @@ if __name__ == "__main__":  # self-check of the gates (no side effects)
         "set_reminder", {"text": "x", "in_minutes": 5}, "open google"
     ).startswith("Only")
     assert run("read_clipboard", {}, "open notepad").startswith("Only")
-    assert run("read_screen", {}, "send it").startswith("Only")
+    assert run("read_screen", {}, "send it")["final"].startswith("I can't see")
     assert _parse_when("2030-01-02 18:30", None) == datetime(2030, 1, 2, 18, 30)
     assert run("power", {"action": "shutdown"}, "shut down")["action"] == "power"
     assert (

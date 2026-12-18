@@ -237,7 +237,7 @@ def ensure_services() -> None:
             )
         )
     for _ in range(180):
-        if _port_open(20128) and _port_open(port):
+        if (not _uses_local_omniroute() or _port_open(20128)) and _port_open(port):
             return
         time.sleep(1)
     log.warning("Services did not come up in time")

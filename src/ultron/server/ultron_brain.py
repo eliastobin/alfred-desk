@@ -1592,6 +1592,9 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
     no_change: set[str] = set()
     unverified = False
     stalled = 0  # clicks in a row that changed nothing: after 2, stop and say so
+    # Hard cap: a tool that answers (screen, search, memory...) runs at most 3 times a
+    # turn; the click-through tools keep the 12-round bound and the stall guards above.
+    used: dict[str, int] = {}
     # Picking the target on a page ("the first result") needs a moment of thought:
     # with none, the model took #1 (the site logo) on Amazon 5/5; "low" on the first
     # round only fixed that (4/5) without slowing the clicks that follow.
@@ -1696,6 +1699,7 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         # Doubt a round only if nothing in it changed the page: clicking History and
         # then its own list entry leaves the second one "unchanged", not failed.
         unverified = changed_any = False
+        capped = 0
         for call in calls:
             fn = call.get("function", {})
             try:
@@ -1703,7 +1707,15 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
             except json.JSONDecodeError:
                 args = {}
             yield {"type": "tool", "name": fn.get("name", ""), "phase": "start"}
-            if fn.get("name", "").startswith("browser_") and not own_browser:
+            tname = fn.get("name", "")
+            used[tname] = used.get(tname, 0) + 1
+            if used[tname] > 3 and not tname.startswith(("desktop_", "browser_")):
+                capped += 1
+                result = (
+                    f"Stopped: {tname} already ran 3 times this turn. Don't call it again; "
+                    "answer the user now with what you have."
+                )
+            elif fn.get("name", "").startswith("browser_") and not own_browser:
                 # not offered this turn: a small model invents the call anyway
                 result = (
                     "Not available: the user didn't ask for Ultron's browser. Use desktop_elements "
@@ -1753,6 +1765,8 @@ def reply_events(conv: str, messages: list[dict[str, Any]]):
         if conv in _FINAL:
             yield (" " if shown else "") + _FINAL.pop(conv)
             return
+        if capped and capped == len(calls):
+            break  # only capped calls this round: answer without tools
     msg = _chat(convo, tools=False)
     # Out of rounds: never show raw "<tool_call>" text to the user.
     text = re.sub(
