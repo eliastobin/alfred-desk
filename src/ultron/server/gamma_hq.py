@@ -861,8 +861,8 @@ def notify_approvals() -> int:
     names = ", ".join(str(d.get("business_name", "?")) for d in new[:6]) + (" and more" if len(new) > 6 else "")
     send(
         f"Approval needed, sir: {len(new)} email draft{'s' if len(new) != 1 else ''} waiting for you "
-        f"({names}). Nothing has been sent. They're in your Morning Report on the Desktop; "
-        "reply 'show drafts' and I'll read one to you.",
+        f"({names}). Sending is still OFF until the dry run is proven: approving only marks a "
+        "draft ready, nothing goes out. They're in your Morning Report on the Desktop.",
         to="elias",
     )
     told |= {str(d.get("id")) for d in new}
