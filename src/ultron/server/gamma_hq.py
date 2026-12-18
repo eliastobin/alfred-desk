@@ -260,8 +260,8 @@ def _inbox_loop() -> None:
     while True:
         try:
             if not _key_works() and os.environ.get("GAMMA_HQ_URL") and time.time() - tried > 3600:
-                tried = time.time()  # at most one pairing request an hour
-                pair()
+                pair()  # raises until Gamma HQ offers pairing: then retried next round
+                tried = time.time()  # after a real request, at most one an hour
             if os.environ.get("GAMMA_HQ_TOKEN"):
                 n = inbox_once()
                 if n:
