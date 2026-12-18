@@ -359,6 +359,13 @@ def _inbox_loop() -> None:
                         upload_progress()
                     except Exception as exc:
                         logger.info("Progress upload skipped: %s", type(exc).__name__)
+                try:  # Elias asked for Pilot to stay on overnight (flag file; "turn off pilot" clears it)
+                    from ultron.server import pilot_mode, ultron_brain
+
+                    if pilot_mode.stay_on() and not pilot_mode.STATE["on"]:
+                        logger.info("Pilot: %s", ultron_brain._pilot(True))
+                except Exception as exc:
+                    logger.info("Pilot keep-on skipped: %s", type(exc).__name__)
                 if time.time() - _REPORT["at"] > 3600:
                     try:
                         morning_report()

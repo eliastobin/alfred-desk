@@ -165,8 +165,22 @@ def _cursor_pos() -> tuple[int, int]:
 # -- the run ---------------------------------------------------------------------
 
 
+STAY_FLAG = os.path.join(os.path.expanduser("~"), ".openjarvis", "pilot_stay_on")
+
+
+def stay_on() -> bool:
+    """Elias asked for Pilot to stay on: the flag file turns off the 5-minute idle switch-off.
+    Delete the file (or say "turn off pilot") to go back to normal."""
+    return os.path.exists(STAY_FLAG)
+
+
 def set_on(on: bool) -> str:
     STATE.update(on=on, at=time.time(), status="ready" if on else "")
+    if not on and os.path.exists(STAY_FLAG):
+        try:
+            os.remove(STAY_FLAG)  # an explicit "off" always wins
+        except OSError:
+            pass
     if on:
         return (
             "Pilot mode on. Tell me what to do on your PC. Press Esc twice to stop me."
@@ -176,7 +190,7 @@ def set_on(on: bool) -> str:
 
 def active() -> bool:
     """On, and used in the last few minutes (a run in progress always counts)."""
-    if STATE["on"] and not _RUN.locked() and time.time() - STATE["at"] > IDLE_S:
+    if STATE["on"] and not _RUN.locked() and time.time() - STATE["at"] > IDLE_S and not stay_on():
         set_on(False)
     return STATE["on"]
 
