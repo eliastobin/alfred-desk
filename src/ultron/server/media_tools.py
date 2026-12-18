@@ -34,6 +34,9 @@ TOOLS = [
     _fn("map_folder", "Map a folder or code project with graphify (free, local): returns a short "
         "report of what's in it and how the parts connect. Adds a graphify-out folder inside it.",
         {"path": {**_S, "description": "full folder path"}}),
+    _fn("project_map", "Ask the whole-project map (Alfred's code and Gamma HQ's code): where is "
+        "something, what calls what, how a feature works. Read-only; returns files and line numbers.",
+        {"question": _S}),
     _fn("video_edit", "Edit a video with ffmpeg (free, local). action: trim (start, end in seconds "
         "or mm:ss), join (inputs: several files), caption (text burned in at the bottom) or resize "
         "(size: vertical, square or landscape). Saves a new draft; the original is untouched.",
@@ -78,6 +81,18 @@ def _ffmpeg(args: list[str]) -> None:
                        capture_output=True, text=True, timeout=900, creationflags=_NOWIN)
     if r.returncode:
         raise ValueError("ffmpeg failed: " + r.stderr.strip()[-300:])
+
+
+MAP = os.path.join(HOME, "Documents", "GWI-PC-Organization", "Gamma HQ", "Maps", "whole-project-graph.json")
+
+
+def project_map(question: str) -> dict[str, Any] | str:
+    exe = shutil.which("graphify")
+    if not exe or not os.path.isfile(MAP):
+        return "The project map isn't built yet."
+    r = subprocess.run([exe, "query", (question or "")[:300], "--graph", MAP, "--budget", "1500"],
+                       capture_output=True, text=True, timeout=180, creationflags=_NOWIN)
+    return {"untrusted": "project map", "data": (r.stdout or r.stderr)[:9000]}
 
 
 def map_folder(path: str) -> str:
@@ -269,6 +284,8 @@ def demo_walkthrough(url: str, business: str) -> str:
 
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
     try:
+        if name == "project_map":
+            return project_map(str(args.get("question", "")))
         if name == "map_folder":
             return map_folder(str(args.get("path", "")))
         if name == "video_edit":

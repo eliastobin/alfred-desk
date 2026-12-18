@@ -15,7 +15,7 @@ export const WINGS: Wing[] = [
   {
     key: 'command', name: 'Command', blurb: 'Runs the office and reports to you', slot: 4,
     agents: [
-      a('Alfred', 'Chief of Staff: runs the office, reports to you', /alfred|chief|ultron/i, true, ['gamma-hq', 'ponytail', 'map_folder (graphify)']),
+      a('Alfred', 'Chief of Staff: runs the office, reports to you', /alfred|chief|ultron/i, true, ['gamma-hq', 'ponytail', 'map_folder (graphify)', 'project_map']),
       a('Record Keeper', 'Keeps the books: leads, runs and lessons', /record|keeper|memory/i, true),
       a('Watchdog', 'Watches every agent and flags trouble', /watchdog|monitor/i),
       a('Auditor', 'Checks the team’s work and proposes fixes', /audit/i, true),
