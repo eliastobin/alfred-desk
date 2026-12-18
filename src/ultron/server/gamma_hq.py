@@ -388,6 +388,16 @@ def _inbox_loop() -> None:
             except Exception:
                 pass
             if os.environ.get("GAMMA_HQ_TOKEN"):
+                try:  # every hour: the visual Critic looks at new demos (local, free, read-only)
+                    from ultron.server import visual_critic
+
+                    if time.time() - visual_critic._SWEEP["at"] > 3600:
+                        import threading
+
+                        visual_critic._SWEEP["at"] = time.time()
+                        threading.Thread(target=visual_critic.sweep, name="visual-critic", daemon=True).start()
+                except Exception:
+                    pass
                 if time.time() - KNOWLEDGE["at"] > 3600:
                     refresh_knowledge()
                 if time.time() - _PROG["at"] > 1800:
