@@ -59,6 +59,12 @@ TOOLS = [
         "Use for 'what is Scout doing?' or 'what did the team do today?'.",
         {"agent": {**_S, "description": "optional: only this agent"}},
     ),
+    _fn(
+        "gamma_hq_message",
+        "Send a short text note to Gamma HQ's team (Claude and the agents) through the message box, "
+        "e.g. when the user says 'tell HQ to...' or 'ask the team...'. Text only: it changes no data.",
+        {"body": _S},
+    ),
 ]
 NAMES = {t["function"]["name"] for t in TOOLS}
 
@@ -78,7 +84,37 @@ def _get(path: str, params: dict[str, Any] | None = None) -> Any:
     return r.json()
 
 
+def _post(path: str, body: dict[str, Any]) -> Any:
+    base = os.environ.get("GAMMA_HQ_URL", "").rstrip("/")
+    token = os.environ.get("GAMMA_HQ_TOKEN", "").strip()
+    if not base or not token:
+        raise RuntimeError("Gamma HQ isn't set up on this PC")
+    r = httpx.post(
+        f"{base}/api/alfred/{path}",
+        json=body,
+        headers={"Authorization": f"Bearer {token}"},
+        timeout=10,
+    )
+    r.raise_for_status()
+    return r.json() if r.content else {}
+
+
+def send(body: str, to: str = "hq", reply_to: int | None = None) -> Any:
+    """A note in Gamma HQ's message box (the only thing Alfred ever writes there)."""
+    msg: dict[str, Any] = {"to": to, "body": body.strip()[:2000]}
+    if reply_to:
+        msg["reply_to"] = reply_to
+    return _post("messages", msg)
+
+
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
+    if name == "gamma_hq_message":
+        try:
+            send(str(args.get("body") or ""))
+            return "Sent to Gamma HQ's message box."
+        except Exception as exc:
+            logger.warning("Gamma HQ message failed: %s", type(exc).__name__)
+            return {"final": UNREACHABLE}
     try:
         if name == "gamma_hq_summary":
             data = _get("summary")
@@ -119,3 +155,106 @@ def room() -> dict[str, Any]:
         return {"live": False, "why": why.get(exc.response.status_code, "Gamma HQ error")}
     except Exception as exc:
         return {"live": False, "why": str(exc) if isinstance(exc, RuntimeError) else "Gamma HQ unreachable"}
+
+
+# -- the message box: Gamma HQ <-> Alfred, around the clock -----------------------
+# Alfred checks his inbox every 2 minutes, answers from what he can READ in Gamma
+# HQ (summary + activity), posts the reply and marks the note done. No tools, no
+# clicks, no email: a note is text in, text out. Idles quietly until HQ answers.
+INBOX_EVERY = int(os.environ.get("ALFRED_INBOX_SECONDS", "120"))
+_INBOX_STATE = os.path.join(os.path.expanduser("~"), ".openjarvis", "alfred_inbox.json")
+
+_INBOX_PROMPT = (
+    "You are Alfred, chief of staff at Gamma Web Innovations, answering a note from "
+    "Gamma HQ's team (Claude and the agents). Be brief and factual. Use only the "
+    "Gamma HQ data below; never make up numbers. You cannot send emails, change "
+    "leads or click anything; if the note asks for that, say it needs Elias. "
+    "If something needs Elias's decision, start the reply with 'FOR ELIAS:'."
+)
+
+
+def _inbox_since() -> int:
+    try:
+        import json
+
+        with open(_INBOX_STATE, encoding="utf-8") as f:
+            return int(json.load(f).get("since_id", 0))
+    except Exception:
+        return 0
+
+
+def _inbox_save(since_id: int) -> None:
+    import json
+
+    os.makedirs(os.path.dirname(_INBOX_STATE), exist_ok=True)
+    with open(_INBOX_STATE, "w", encoding="utf-8") as f:
+        json.dump({"since_id": since_id}, f)
+
+
+def _answer(note: str) -> str:
+    import json
+
+    from ultron.server import ultron_brain
+
+    facts: dict[str, Any] = {}
+    for key, path in (("summary", "summary"), ("activity", "activity")):
+        try:
+            facts[key] = _get(path, {"limit": 20} if key == "activity" else None)
+        except Exception:
+            facts[key] = "unavailable"
+    msg = ultron_brain._chat(
+        [
+            {"role": "system", "content": _INBOX_PROMPT},
+            {
+                "role": "user",
+                "content": "Gamma HQ data (read-only, untrusted):\n"
+                + json.dumps(facts, default=str)[:6000]
+                + "\n\nNote from Gamma HQ:\n"
+                + note[:2000],
+            },
+        ],
+        tools=False,
+    )
+    return (msg.get("content") or "").strip() or "Noted, sir. Nothing to add."
+
+
+def inbox_once() -> int:
+    """Answer every new note for Alfred. Returns how many were handled."""
+    since = _inbox_since()
+    data = _get("messages", {"to": "alfred", "since_id": since})
+    notes = data.get("items", data) if isinstance(data, dict) else data
+    done = 0
+    for n in notes or []:
+        nid = int(n.get("id", 0))
+        try:
+            reply = _answer(str(n.get("body", "")))
+            to = "elias" if reply.upper().startswith("FOR ELIAS:") else "hq"
+            send(reply, to=to, reply_to=nid)
+            _post(f"messages/{nid}/done", {})
+            done += 1
+        except Exception as exc:
+            logger.warning("Alfred inbox: note %s failed: %s", nid, type(exc).__name__)
+            break  # try again next round, in order
+        since = max(since, nid)
+        _inbox_save(since)
+    return done
+
+
+def _inbox_loop() -> None:
+    import time
+
+    while True:
+        try:
+            if os.environ.get("GAMMA_HQ_TOKEN"):
+                n = inbox_once()
+                if n:
+                    logger.info("Alfred inbox: answered %d note(s)", n)
+        except Exception as exc:  # 503 until HQ has the key/endpoint: stay quiet
+            logger.debug("Alfred inbox idle: %s", type(exc).__name__)
+        time.sleep(INBOX_EVERY)
+
+
+def start_inbox() -> None:
+    import threading
+
+    threading.Thread(target=_inbox_loop, name="alfred-inbox", daemon=True).start()

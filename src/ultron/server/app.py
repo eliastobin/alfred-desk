@@ -490,6 +490,9 @@ def create_app(
     ultron_voice.warm()  # first spoken reply otherwise waits on scipy's import
     app_tracker.start()  # Windows app-usage sampler (app names only, local DB)
     assistant_tools.start()  # reminders + daily morning brief
+    from ultron.server import gamma_hq
+
+    gamma_hq.start_inbox()  # Gamma HQ message box, every 2 min
     include_all_routes(app)
 
     # Restore SendBlue channel bindings from database on startup
