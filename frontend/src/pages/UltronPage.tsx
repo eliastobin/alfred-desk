@@ -2193,7 +2193,8 @@ const CSS = `
 .jv-rings g{transform-origin:200px 200px;will-change:transform}
 .jv-canvas{position:absolute;inset:0;width:100%;height:100%}
 .jv-humanoid{position:absolute;inset:0;z-index:0;pointer-events:none}
-.jv-mode-pills{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+.jv-mode-pills{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;max-width:min(100%,46vw);position:relative;z-index:2}
+@media (max-width:1280px){.jv-mode-pills .jv-vis-pill{padding:9px 14px;font-size:12px;gap:6px}}
 .jv-vis-pill{display:inline-flex;align-items:center;gap:8px;padding:9px 18px;border-radius:999px;border:1px solid var(--acc);
   background:rgba(0,0,0,.45);color:#fff;font:600 13px/1 inherit;letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
 .jv-vis-pill:hover,.jv-vis-pill.jv-on{background:var(--acc);box-shadow:0 0 18px var(--acc)}
