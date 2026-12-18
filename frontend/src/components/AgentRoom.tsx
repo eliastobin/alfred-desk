@@ -210,6 +210,8 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
                 {demos.slice(0, 4).map((d) => (
                   <li key={d.preview_url}>
                     <a href={d.preview_url} target="_blank" rel="noopener noreferrer">
+                      <img className="ar-thumb" src={`${d.preview_url.replace(/\/$/, '')}/img/0`} alt="" loading="lazy" width={56} height={42}
+                        onError={(e) => { e.currentTarget.style.display = 'none'; }} />
                       <b>{d.business_name}</b>
                       <span>{[d.city, d.qualifier_score != null && `score ${d.qualifier_score}`, d.qa_status === 'passed' && 'QA passed'].filter(Boolean).join(' · ')}</span>
                     </a>
@@ -419,6 +421,8 @@ const CSS = `
 .ar-demos,.ar-feed{list-style:none;margin:0;padding:0;display:grid;gap:6px}
 .ar-demos a{display:block;padding:9px 12px;border-radius:10px;border:1px solid rgba(212,175,55,.2);color:#F4F1EA;text-decoration:none;transition:border-color .2s,background .2s}
 .ar-demos a:hover,.ar-demos a:focus-visible{border-color:#D4AF37;background:rgba(212,175,55,.08);outline:none}
+.ar-thumb{float:left;width:56px;height:42px;margin:0 10px 0 0;border-radius:6px;object-fit:cover;background:#13294a}
+.ar-demos a::after{content:'';display:block;clear:both}
 .ar-demos b{display:block;font-weight:600}.ar-demos span{font-size:12px;color:#9FB0C8}
 .ar-feed li{position:relative;min-width:0;overflow-wrap:anywhere;padding:6px 0 6px 12px;font-size:13px;line-height:1.4;color:#C9D3E2;border-left:2px solid rgba(212,175,55,.35)}
 .ar-feed b{color:#D4AF37;font-weight:600}
