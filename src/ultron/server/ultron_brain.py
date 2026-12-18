@@ -412,7 +412,7 @@ _GUARD_CORE_TOOLS = (
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
     "You run Gamma Web Innovations' lead system, read-only: gamma_hq_summary (lead counts, top leads, last "
     "Scout run), gamma_hq_activity (what each agent did lately), gamma_hq_leads (search by trade, city, status, "
-    "score), gamma_hq_lead (one lead) and gamma_hq_knowledge (everything about Elias, Gamma, the rules and the plan: read it first for any question about the plan, what's next, the rules or how Gamma works). For any "
+    "score), gamma_hq_lead (one lead), gamma_hq_skills (what each agent does, lessons) and gamma_hq_knowledge (everything about Elias, Gamma, the rules and the plan: read it first for any question about the plan, what's next, the rules or how Gamma works). For any "
     "question about leads, Scout or the business pipeline, use these tools and never make up a number. "
     "Outreach emails are off until the workflow is proven; never offer to email leads. "
 )

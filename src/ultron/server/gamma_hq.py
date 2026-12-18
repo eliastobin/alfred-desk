@@ -7,6 +7,7 @@ changes or deletes anything. Lead names and notes come from the web: untrusted d
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from typing import Any
@@ -90,6 +91,12 @@ TOOLS = [
         {},
     ),
     _fn(
+        "gamma_hq_skills",
+        "The team's skill sheets: what each Gamma HQ agent does and how, plus lessons learned and "
+        "proposed upgrades. Use for questions about an agent or the team.",
+        {},
+    ),
+    _fn(
         "gamma_hq_message",
         "Send a short text note to Gamma HQ's team (Claude and the agents) through the message box, "
         "e.g. when the user says 'tell HQ to...' or 'ask the team...'. Text only: it changes no data.",
@@ -138,6 +145,11 @@ def send(body: str, to: str = "hq", reply_to: int | None = None) -> Any:
 
 
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
+    if name == "gamma_hq_skills":
+        try:
+            return json.dumps(_get("skills"), default=str)[:12000]
+        except Exception:
+            return {"final": UNREACHABLE}
     if name == "gamma_hq_knowledge":
         if not KNOWLEDGE["text"]:
             refresh_knowledge()
@@ -280,8 +292,25 @@ def inbox_once() -> int:
     data = _get("messages", {"to": "alfred", "since_id": since})
     _inbox_save(since)  # records the last good check, even when the box is empty
     notes = (data.get("messages") or data.get("items") or []) if isinstance(data, dict) else data
+    notes = list(notes or [])
+    if any(str(n.get("sender", "")).lower() == "elias" for n in notes):
+        # Elias often sends a few quick texts: wait a moment, then answer them all at once.
+        import time
+
+        time.sleep(20)
+        data = _get("messages", {"to": "alfred", "since_id": since})
+        notes = list((data.get("messages") or data.get("items") or []) if isinstance(data, dict) else data or [])
+    from_elias = [n for n in notes if str(n.get("sender", "")).lower() == "elias"]
+    if len(from_elias) > 1:
+        newest = max(int(n.get("id", 0)) for n in from_elias)
+        joined = "\n".join(f"- {n.get('body', '')}" for n in from_elias)
+        notes = [n for n in notes if n not in from_elias] + [
+            {"id": newest, "sender": "elias", "body": "Elias sent these together; answer them all in one reply:\n" + joined,
+             "_also": [int(n.get("id", 0)) for n in from_elias if int(n.get("id", 0)) != newest]}
+        ]
+        notes.sort(key=lambda n: int(n.get("id", 0)))
     done = 0
-    for n in notes or []:
+    for n in notes:
         nid = int(n.get("id", 0))
         try:
             sender = str(n.get("sender", "hq")).lower()
@@ -295,6 +324,8 @@ def inbox_once() -> int:
                     reply = reply[len("FOR ELIAS:"):].strip()
                 to = "elias" if sender == "elias" or flagged else "hq"
             # Done first, so a restart can never answer the same question twice.
+            for other in n.get("_also", []):
+                _post(f"messages/{other}/done", {})
             _post(f"messages/{nid}/done", {})
             since = max(since, nid)
             _inbox_save(since)
