@@ -463,11 +463,18 @@ def _bugbounty_enabled() -> bool:
     return not _env_disabled("ULTRON_DISABLE_BUGBOUNTY")
 
 
+def _gamma_brief() -> str:
+    from ultron.server.gamma_hq import GAMMA_BRIEF
+
+    return GAMMA_BRIEF
+
+
 def _guard_prompt() -> str:
     return (
         _GUARD_INTRO
         + (_GUARD_DESKTOP if desktop_control_enabled() else "")
         + _GUARD_CORE_TOOLS
+        + _gamma_brief()
         + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
         + _GUARD_OUTRO
     )
@@ -541,10 +548,10 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return r.json()["choices"][0]["message"]
 
 
-def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
+def _chat(messages: list[dict[str, Any]], tools: bool, max_tokens: int = 700) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
     url, headers, model = _endpoint(CLOUD_MODEL)
-    body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 700}
+    body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": max_tokens}
     if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
         body["reasoning_effort"] = "none"
     if tools:

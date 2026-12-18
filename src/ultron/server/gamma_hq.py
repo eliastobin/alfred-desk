@@ -17,6 +17,29 @@ logger = logging.getLogger(__name__)
 
 UNREACHABLE = "I can't reach Gamma HQ right now, sir."
 
+# Tonight's rules and plan, kept short so the free model follows them (brain + inbox).
+GAMMA_BRIEF = (
+    "Gamma rules: nothing is ever sent outside. No emails or contact with leads; email drafts wait for "
+    "Elias's approval and sending stays off until the workflow is proven. Never spend money, delete "
+    "anything or type passwords; the budget is $0. Pricing: no discounts and never a made-up 'normally $X' "
+    "or 'was' price; prices aren't set yet, so pass all price talk to Elias. "
+    "Message Elias yourself only for: a lead says yes or wants a call, a payment, a complaint, something "
+    "broken over 1 hour, a security problem, a deal of $2,000 or more, or a big milestone finished while "
+    "he's away (10 a day at most). Gamma HQ sends his report at 5 PM Eastern, and Scout's summary at 8 AM. "
+    "The team is 27 agents in 6 wings: Command (Alfred, Record Keeper, Watchdog); Lead Gen (Scout, Pool "
+    "Refresher, Lead Scorer, Contact Finder, Researcher); Studio (Designer, Copywriter, Builder, Image Maker, "
+    "QA); Sales (Outreach Writer, Approval Desk, Follow-up, Reply Reader, Call Prep); Client Success "
+    "(Onboarding, Launch, Care, Reviews, Billing); Growth (Content, Ad Creative, SEO Checker, Analyst). "
+    "Live now: Scout, Pool Refresher, Lead Scorer, Researcher, Builder, QA, Outreach Writer (drafts only), "
+    "Contact Finder, Record Keeper and you. The rest are coming soon. "
+    "Pipeline, every 5 minutes: Scout (2 AM, businesses without a website first), then Lead Scorer, then "
+    "Researcher (score 60+), then Builder (a unique demo site per business, labelled demo, hidden from "
+    "Google), then QA, then Outreach Writer (a draft), then Contact Finder (the public email on the "
+    "lead's own site). For 'what demos did we build' or 'what drafts are waiting', use gamma_hq_summary "
+    "(pipeline and latest_demos). Elias's Telegram commands: /leads /demos /report /scout /status /revoke; "
+    "plain text there comes to you. "
+)
+
 _S = {"type": "string"}
 _I = {"type": "integer"}
 
@@ -36,7 +59,8 @@ TOOLS = [
     _fn(
         "gamma_hq_summary",
         "Gamma HQ lead system overview (read-only): total leads, leads added today, counts by "
-        "status and trade, unused lead pool, the last Scout run, the top 5 scored leads, email counts.",
+        "status and trade, unused lead pool, the last Scout run, the top 5 scored leads, email counts, pipeline counts today (scored, researched, "
+        "demo sites, drafts waiting for Elias) and latest_demos (demo sites built, with their preview links).",
     ),
     _fn(
         "gamma_hq_leads",
@@ -171,7 +195,7 @@ _INBOX_PROMPT = (
     "Gamma HQ's team (Claude and the agents). Be brief and factual. Use only the "
     "Gamma HQ data below; never make up numbers. You cannot send emails, change "
     "leads or click anything; if the note asks for that, say it needs Elias. "
-    "If something needs Elias's decision, start the reply with 'FOR ELIAS:'."
+    "If something needs Elias's decision, start the reply with 'FOR ELIAS:'. " + GAMMA_BRIEF
 )
 
 
@@ -190,7 +214,9 @@ def _inbox_save(since_id: int) -> None:
 
     os.makedirs(os.path.dirname(_INBOX_STATE), exist_ok=True)
     with open(_INBOX_STATE, "w", encoding="utf-8") as f:
-        json.dump({"since_id": since_id}, f)
+        import time
+
+        json.dump({"since_id": since_id, "last_ok": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
 
 
 def _answer(note: str, sender: str = "hq") -> str:
@@ -220,14 +246,19 @@ def _answer(note: str, sender: str = "hq") -> str:
             },
         ],
         tools=False,
+        max_tokens=4000,  # the free model thinks first; thinking counts toward the limit
     )
-    return (msg.get("content") or "").strip() or "Noted, sir. Nothing to add."
+    text = (msg.get("content") or "").strip()
+    if not text:
+        raise RuntimeError("the brain gave no answer")  # retried next round, never a blank reply
+    return text
 
 
 def inbox_once() -> int:
     """Answer every new note for Alfred. Returns how many were handled."""
     since = _inbox_since()
     data = _get("messages", {"to": "alfred", "since_id": since})
+    _inbox_save(since)  # records the last good check, even when the box is empty
     notes = (data.get("messages") or data.get("items") or []) if isinstance(data, dict) else data
     done = 0
     for n in notes or []:

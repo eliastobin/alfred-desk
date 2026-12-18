@@ -165,20 +165,23 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
   const fw = wings.find((w) => w.key === focus);
   const slot = fw?.slot ?? 4;
   const camera = fw ? `translate(${(1 - (slot % 3)) * 300}px, ${(0.5 - Math.floor(slot / 3)) * 300}px)` : 'translate(0px, 0px)';
-  const zoom = fit * (fw ? 1.8 : 1);
+  const zoom = fit * (fw ? 1.8 : 1) * (feed.live && !card && window.innerWidth > 1100 ? 0.82 : 1);
   const sel = card ? [...desks.values()].find((d) => d.agent.name === card) : undefined;
+  const pipe = (feed.summary?.pipeline ?? null) as Record<string, number> | null;
+  const demos = (feed.summary?.latest_demos ?? []) as { business_name: string; city?: string; qualifier_score?: number; preview_url: string; qa_status?: string }[];
+  const recent = (feed.activity?.items ?? []).slice(0, 6);
   const lit = [...desks.values()].filter((d) => d.status !== 'soon').length;
   const leads = (feed.summary?.leads ?? null) as { total?: number; added_today?: number } | null;
   const label = (st: Status, d: Desk) =>
     st === 'working' ? 'working' : st === 'waiting' ? 'waiting on you' : st === 'soon' ? 'coming soon' : d.rows.length ? `idle · ${ago(d.rows[0].last_at)}` : 'ready';
 
   return (
-    <div className="ar" role="dialog" aria-label="Agent Room">
+    <div className={`ar ${feed.live && !card ? 'ar-has-today' : ''}`} role="dialog" aria-label="Agent Room">
       <style>{CSS}</style>
       <header className="ar-top">
         <div>
           <h1>The Office</h1>
-          <p>
+          <p aria-live="polite">
             Gamma Web Innovations · {lit} of {desks.size} agents at work · {feed.live ? 'live from Gamma HQ' : 'practice data'}
             {leads?.total != null && ` · ${leads.total} leads, ${leads.added_today ?? 0} today`}
           </p>
@@ -188,6 +191,43 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
           <X size={20} />
         </button>
       </header>
+
+      {feed.live && !card && (
+        <aside className="ar-today" aria-label="Today at Gamma HQ">
+          <h2>Today</h2>
+          {pipe && (
+            <dl className="ar-stats">
+              <div><dt>Leads</dt><dd>{pipe.leads_today ?? 0}</dd></div>
+              <div><dt>Scored</dt><dd>{pipe.scored_today ?? 0}</dd></div>
+              <div><dt>Demo sites</dt><dd>{pipe.demos_today ?? 0}</dd></div>
+              <div className={pipe.drafts_waiting ? 'ar-hot' : ''}><dt>Drafts for you</dt><dd>{pipe.drafts_waiting ?? 0}</dd></div>
+            </dl>
+          )}
+          {demos.length > 0 && (
+            <>
+              <h3>Demo sites</h3>
+              <ul className="ar-demos">
+                {demos.slice(0, 4).map((d) => (
+                  <li key={d.preview_url}>
+                    <a href={d.preview_url} target="_blank" rel="noopener noreferrer">
+                      <b>{d.business_name}</b>
+                      <span>{[d.city, d.qualifier_score != null && `score ${d.qualifier_score}`, d.qa_status === 'passed' && 'QA passed'].filter(Boolean).join(' · ')}</span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          <h3>Just now</h3>
+          <ul className="ar-feed">
+            {recent.map((i) => (
+              <li key={i.id}><b>{i.agent}</b> {i.details || i.action}<time>{ago(i.created_at)}</time></li>
+            ))}
+            {!recent.length && <li>Quiet for now.</li>}
+          </ul>
+          <p className="ar-note">Nothing is ever sent without you.</p>
+        </aside>
+      )}
 
       <div className="ar-stage" onClick={() => (setCard(null), setFocus(null))}>
         <div className="ar-floor" style={{ transform: `translate(-50%,-50%) rotateX(56deg) rotateZ(-38deg) scale(${zoom}) ${camera}` }}>
@@ -207,6 +247,8 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
                   const [x, y] = spots[j] ?? [50, 50];
                   return (
                     <div key={d.agent.name} className={`ar-desk ar-${d.status} ${chief ? 'ar-chief' : ''} ${card === d.agent.name ? 'ar-picked' : ''}`} style={{ left: `${x}%`, top: `${y}%` }}
+                      role="button" tabIndex={0} aria-label={`${d.agent.name}: ${label(d.status, d)}`}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setFocus(w.key); setCard(d.agent.name); } }}
                       onClick={(e) => (e.stopPropagation(), setFocus(w.key), setCard(d.agent.name))}>
                       <div className="ar-rug" />
                       <div className="ar-bill">
@@ -364,6 +406,27 @@ const CSS = `
 .ar-tour button.ar-dot-idle::before{background:#B8973A}
 .ar-tour button.ar-dot-working::before{background:#D4AF37;box-shadow:0 0 8px #D4AF37}
 .ar-tour button.ar-dot-waiting::before{background:#FFB020;box-shadow:0 0 8px #FFB020}
+
+.ar-today{position:absolute;z-index:4;left:22px;top:96px;bottom:84px;width:280px;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;padding:18px 18px 14px;border-radius:16px;
+  background:rgba(10,25,47,.78);border:1px solid rgba(212,175,55,.28);backdrop-filter:blur(10px);box-shadow:0 18px 50px rgba(0,0,0,.4);animation:ar-card .5s .2s both}
+.ar-today h2{margin:0 0 12px;font:600 20px/1.1 "Playfair Display",Georgia,serif;color:#D4AF37}
+.ar-today h3{margin:16px 0 8px;font:600 10.5px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.16em;text-transform:uppercase;color:#9FB0C8}
+.ar-stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:0}
+.ar-stats div{padding:10px 12px;border-radius:12px;background:rgba(212,175,55,.06);border:1px solid rgba(212,175,55,.16)}
+.ar-stats dt{font-size:11.5px;color:#9FB0C8}
+.ar-stats dd{margin:2px 0 0;font:600 22px/1.1 "Playfair Display",Georgia,serif;color:#F4F1EA;font-variant-numeric:tabular-nums}
+.ar-stats .ar-hot{border-color:#FFB020}.ar-stats .ar-hot dd{color:#FFB020}
+.ar-demos,.ar-feed{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.ar-demos a{display:block;padding:9px 12px;border-radius:10px;border:1px solid rgba(212,175,55,.2);color:#F4F1EA;text-decoration:none;transition:border-color .2s,background .2s}
+.ar-demos a:hover,.ar-demos a:focus-visible{border-color:#D4AF37;background:rgba(212,175,55,.08);outline:none}
+.ar-demos b{display:block;font-weight:600}.ar-demos span{font-size:12px;color:#9FB0C8}
+.ar-feed li{position:relative;min-width:0;overflow-wrap:anywhere;padding:6px 0 6px 12px;font-size:13px;line-height:1.4;color:#C9D3E2;border-left:2px solid rgba(212,175,55,.35)}
+.ar-feed b{color:#D4AF37;font-weight:600}
+.ar-feed time{display:block;font:11px/1.2 "Cascadia Mono",Consolas,monospace;color:#7F8FA8;margin-top:2px}
+.ar-note{margin:14px 0 0;font-size:11.5px;color:#7F8FA8}
+@media (min-width:1101px){.ar-has-today .ar-floor{left:calc(50% + 150px)}}
+@media (max-width:1100px){.ar-today{display:none}}
+.ar-desk:focus-visible{outline:none}.ar-desk:focus-visible .ar-tag{outline:2px solid #D4AF37;outline-offset:3px}
 @media (max-width:760px){.ar-card{top:auto;height:55%;right:12px;left:12px;width:auto}}
 @media (prefers-reduced-motion:reduce){.ar,.ar *{animation:none!important;transition:none!important}}
 `;
