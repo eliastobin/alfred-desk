@@ -152,6 +152,8 @@ def room() -> dict[str, Any]:
         }
     except httpx.HTTPStatusError as exc:
         why = {503: "Gamma HQ key not set up yet", 401: "Gamma HQ refused the key"}
+        if PAIRING.get("code"):
+            return {"live": False, "why": f"Approve code {PAIRING['code']} in Telegram", "pair": PAIRING["code"]}
         return {"live": False, "why": why.get(exc.response.status_code, "Gamma HQ error")}
     except Exception as exc:
         return {"live": False, "why": str(exc) if isinstance(exc, RuntimeError) else "Gamma HQ unreachable"}
@@ -254,8 +256,12 @@ def inbox_once() -> int:
 def _inbox_loop() -> None:
     import time
 
+    tried = 0.0
     while True:
         try:
+            if not _key_works() and os.environ.get("GAMMA_HQ_URL") and time.time() - tried > 3600:
+                tried = time.time()  # at most one pairing request an hour
+                pair()
             if os.environ.get("GAMMA_HQ_TOKEN"):
                 n = inbox_once()
                 if n:
@@ -269,3 +275,69 @@ def start_inbox() -> None:
     import threading
 
     threading.Thread(target=_inbox_loop, name="alfred-inbox", daemon=True).start()
+
+
+# -- pairing: Elias approves Alfred in Telegram, no key to paste anywhere -----------
+_KEYS_FILE = os.path.join(os.path.expanduser("~"), ".openjarvis", "cloud-keys.env")
+PAIRING: dict[str, Any] = {"code": "", "status": "", "device": ""}
+
+
+def _save_token(token: str) -> None:
+    """Put the new token in cloud-keys.env (replacing the old line). Never logged."""
+    lines: list[str] = []
+    try:
+        with open(_KEYS_FILE, encoding="utf-8") as f:
+            lines = [ln for ln in f.read().splitlines() if not ln.startswith("GAMMA_HQ_TOKEN=")]
+    except FileNotFoundError:
+        pass
+    lines.append(f"GAMMA_HQ_TOKEN={token}")
+    with open(_KEYS_FILE, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+    os.environ["GAMMA_HQ_TOKEN"] = token
+
+
+def _key_works() -> bool:
+    if not os.environ.get("GAMMA_HQ_TOKEN"):
+        return False
+    try:
+        _get("ping")
+        return True
+    except httpx.HTTPStatusError as exc:
+        return exc.response.status_code not in (401, 403, 503)
+    except Exception:
+        return True  # offline: don't start pairing over a network blip
+
+
+def pair() -> bool:
+    """Ask Gamma HQ to pair; Elias approves in Telegram. True once a token is saved."""
+    import platform
+    import secrets
+    import time
+
+    base = os.environ.get("GAMMA_HQ_URL", "").rstrip("/")
+    if not base:
+        return False
+    code = f"{secrets.randbelow(1_000_000):06d}"
+    device = (platform.node() or "this PC")[:30]
+    r = httpx.post(f"{base}/api/alfred/pair", json={"device": device, "code": code}, timeout=10)
+    r.raise_for_status()
+    pid = r.json()["id"]
+    PAIRING.update(code=code, status="waiting", device=device)
+    logger.info("Gamma HQ pairing: approve code %s in Telegram", code)
+    end = time.time() + 600
+    while time.time() < end:
+        time.sleep(5)
+        try:
+            d = httpx.get(f"{base}/api/alfred/pair/{pid}", timeout=10).json()
+        except Exception:
+            continue
+        if d.get("status") == "approved" and d.get("token"):
+            _save_token(str(d["token"]))
+            PAIRING.update(code="", status="paired")
+            logger.info("Gamma HQ pairing: approved, Alfred is connected")
+            return True
+        if d.get("status") in ("denied", "expired"):
+            PAIRING.update(code="", status=d["status"])
+            return False
+    PAIRING.update(code="", status="expired")
+    return False
