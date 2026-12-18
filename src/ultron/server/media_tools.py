@@ -41,6 +41,8 @@ TOOLS = [
          "end": _S, "text": _S, "size": _S}),
     _fn("video_ideas", "Search the idea bank of videos people made as code with Claude (prompts "
         "and descriptions). Read-only.", {"query": _S}),
+    _fn("make_video", "Make a short AI video clip (about 3 seconds) with Wan 2.2 in ComfyUI on this "
+        "PC (free, takes a few minutes). Saves a draft; nothing is posted.", {"prompt": _S}),
     _fn("make_image", "Make an image with ComfyUI on this PC (free). Says what's missing if "
         "ComfyUI isn't running or has no model yet.", {"prompt": _S}),
 ]
@@ -184,6 +186,70 @@ def make_image(prompt: str) -> str:
     return "The image took too long, so I stopped waiting."
 
 
+NEG = ("blurry, low quality, distorted, watermark, text, subtitles, static, overexposed, "
+       "deformed, extra limbs, jpeg artifacts")
+
+
+def _wan(prompt: str, seed: int) -> dict[str, Any]:
+    """ComfyUI's Wan 2.2 TI2V 5B graph at 832x480, 81 frames (about 3.4 s at 24 fps)."""
+    return {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "wan2.2_ti2v_5B_fp16.safetensors", "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "type": "wan"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": "wan2.2_vae.safetensors"}},
+        "4": {"class_type": "ModelSamplingSD3", "inputs": {"model": ["1", 0], "shift": 8}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": prompt}},
+        "6": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": NEG}},
+        "7": {"class_type": "Wan22ImageToVideoLatent", "inputs": {"vae": ["3", 0], "width": 832, "height": 480, "length": 81, "batch_size": 1}},
+        "8": {"class_type": "KSampler", "inputs": {"model": ["4", 0], "positive": ["5", 0], "negative": ["6", 0],
+              "latent_image": ["7", 0], "seed": seed, "steps": 20, "cfg": 5, "sampler_name": "uni_pc",
+              "scheduler": "simple", "denoise": 1}},
+        "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}},
+        "10": {"class_type": "CreateVideo", "inputs": {"images": ["9", 0], "fps": 24}},
+        "11": {"class_type": "SaveVideo", "inputs": {"video": ["10", 0], "filename_prefix": "alfred/clip", "format": "mp4", "codec": "h264"}},
+    }
+
+
+def _comfy_job(graph: dict[str, Any], ext: str, wait_s: int) -> str:
+    import httpx
+
+    r = httpx.post(f"{COMFY}/prompt", json={"prompt": graph}, timeout=30)
+    if r.status_code != 200:
+        return "ComfyUI refused the job: " + r.text[:300]
+    pid = r.json()["prompt_id"]
+    for _ in range(wait_s // 2):
+        time.sleep(2)
+        h = httpx.get(f"{COMFY}/history/{pid}", timeout=10).json().get(pid)
+        if h and h.get("status", {}).get("status_str") == "error":
+            return "ComfyUI hit an error: " + json.dumps(h["status"].get("messages", []))[-300:]
+        if h and h.get("outputs"):
+            files = [f for o in h["outputs"].values() for v in o.values() if isinstance(v, list)
+                     for f in v if isinstance(f, dict) and "filename" in f]
+            if not files:
+                return "ComfyUI finished but saved nothing."
+            data = httpx.get(f"{COMFY}/view", params=files[0], timeout=60).content
+            out = _draft(ext)
+            with open(out, "wb") as f:
+                f.write(data)
+            return f"Draft saved (nothing posted): {out}"
+    return "That took too long, so I stopped waiting."
+
+
+def make_video(prompt: str) -> str:
+    import httpx
+
+    prompt = (prompt or "").strip()[:800]
+    if not prompt:
+        return "Tell me what the clip should show."
+    try:
+        info = httpx.get(f"{COMFY}/object_info/UNETLoader", timeout=5).json()
+        models = info["UNETLoader"]["input"]["required"]["unet_name"][0]
+    except Exception:
+        return "ComfyUI isn't running. Open Comfy Desktop first, sir."
+    if "wan2.2_ti2v_5B_fp16.safetensors" not in models:
+        return "ComfyUI doesn't have the Wan 2.2 video model yet."
+    return _comfy_job(_wan(prompt, int(time.time()) % 2**31), ".mp4", 1800)
+
+
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
     try:
         if name == "map_folder":
@@ -192,6 +258,8 @@ def run(name: str, args: dict[str, Any], said: str = "") -> Any:
             return video_edit(args)
         if name == "video_ideas":
             return video_ideas(str(args.get("query", "")))
+        if name == "make_video":
+            return make_video(str(args.get("prompt", "")))
         if name == "make_image":
             return make_image(str(args.get("prompt", "")))
     except ValueError as exc:

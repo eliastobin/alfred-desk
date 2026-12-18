@@ -25,12 +25,13 @@ SKILLS_STATE = os.path.join(HOME, "skills.json")
 PERSONA = os.path.join(HOME, "alfred_persona.json")
 QUARANTINE = os.path.join(HOME, "skills-quarantine")
 SKILLS_DIR = os.path.join(HOME, "skills")
-ROLES = ("chat", "tools", "screen", "fallback")
+ROLES = ("chat", "tools", "screen", "fallback", "video")
 
 PROVIDERS = {  # name: (OpenAI-compatible base URL, key name in cloud-keys.env)
     "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
     "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
     "ollama": (os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/") + "/v1", ""),
+    "comfyui": ("", ""),  # image/video models in ComfyUI on this PC (not chat)
 }
 
 
@@ -53,7 +54,7 @@ def _write(path: str, data: Any) -> None:
 # -- models ---------------------------------------------------------------------------------
 def is_free(provider: str, model: str) -> bool:
     """Ollama runs on this PC; NVIDIA's API is free-tier; OpenRouter marks free models ':free'."""
-    return provider in ("ollama", "nvidia") or model.endswith(":free")
+    return provider in ("ollama", "nvidia", "comfyui") or model.endswith(":free")
 
 
 def models() -> dict[str, Any]:
@@ -129,7 +130,7 @@ def endpoint_for(role: str) -> tuple[str, dict[str, str], str] | None:
     cfg = models()
     mid = cfg["roles"].get(role)
     m = next((x for x in cfg["models"] if x["id"] == mid and x["usable"]), None)
-    if not m:
+    if not m or m["provider"] == "comfyui":
         return None
     base, key_name = PROVIDERS[m["provider"]]
     return f"{base}/chat/completions", {"Authorization": f"Bearer {_key(key_name)}"}, m["model"]
@@ -143,6 +144,8 @@ def test_model(mid: str) -> dict[str, Any]:
         return {"ok": False, "error": "not found"}
     if not m["usable"]:
         return {"ok": False, "error": "Locked: needs Elias's Approve on Telegram"}
+    if m["provider"] == "comfyui":
+        return {"ok": True, "ms": 0, "note": "Test it by asking Alfred to make a clip."}
     base, key_name = PROVIDERS[m["provider"]]
     t = time.time()
     try:

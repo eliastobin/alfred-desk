@@ -18,6 +18,7 @@ const ROLE_LABEL: Record<string, string> = {
   tools: 'Tools / Pilot',
   screen: 'Screen (local Ollama only)',
   fallback: 'Fallback',
+  video: 'Video (ComfyUI on this PC)',
 };
 
 /** Settings > Models, Skills and Personality: saved on this PC, no code edits. */
@@ -94,7 +95,7 @@ export default function HubSettings() {
           <select value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Provider">
             {hub.providers.map((p) => (
               <option key={p} value={p}>
-                {p === 'ollama' ? 'Ollama (this PC)' : p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'}
+                {p === 'ollama' ? 'Ollama (this PC)' : p === 'comfyui' ? 'ComfyUI (images/video, this PC)' : p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'}
               </option>
             ))}
           </select>
@@ -115,7 +116,7 @@ export default function HubSettings() {
             >
               <option value="">Built-in default</option>
               {models
-                .filter((m) => m.usable && (role !== 'screen' || m.provider === 'ollama'))
+                .filter((m) => m.usable && (role === 'video' ? m.provider === 'comfyui' : m.provider !== 'comfyui' && (role !== 'screen' || m.provider === 'ollama')))
                 .map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.model} ({m.provider})
