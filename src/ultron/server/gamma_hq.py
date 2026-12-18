@@ -218,8 +218,12 @@ _INBOX_PROMPT = (
     "Gamma HQ data below; never make up numbers. You cannot send emails, change "
     "leads or click anything; if the note asks for that, say it needs Elias. "
     "If something needs Elias's decision, start the reply with 'FOR ELIAS:'. "
-    "Greet only to fit the local time given (never 'good morning' at night). Answer once, plainly, "
-    "without repeating yourself. "
+    "Telegram style for Elias: answer exactly what he asked, in 1-3 short sentences. "
+    "If he only says hello or checks you're there, reply in one line (e.g. 'Here, sir. The team is "
+    "working; ask me for progress, leads or demos.') and do not list stats. "
+    "Never start with 'Noted'. No greeting unless he greets you, and then only one that fits the "
+    "local time given (never 'good morning' before 5 AM). Never repeat facts you already gave. "
+    "Use short plain lines, no markdown tables. "
 )
 
 
@@ -366,6 +370,12 @@ def _inbox_loop() -> None:
                         logger.info("Pilot: %s", ultron_brain._pilot(True))
                 except Exception as exc:
                     logger.info("Pilot keep-on skipped: %s", type(exc).__name__)
+                if time.time() - _APPR["at"] > 900:  # every 15 min
+                    _APPR["at"] = time.time()
+                    try:
+                        notify_approvals()
+                    except Exception as exc:
+                        logger.info("Approval note skipped: %s", type(exc).__name__)
                 if time.time() - _REPORT["at"] > 3600:
                     try:
                         morning_report()
@@ -825,3 +835,37 @@ ul{{margin:0;padding-left:18px}}li{{margin:0 0 10px}}.box li::marker{{color:var(
 
 
 _REPORT: dict[str, Any] = {"at": 0.0}
+
+
+# -- approvals go to Elias on Telegram: one short note when new drafts wait for him ----------
+_APPR: dict[str, Any] = {"at": 0.0}
+_APPROVALS = os.path.join(os.path.expanduser("~"), ".openjarvis", "alfred_approvals.json")
+
+
+def notify_approvals() -> int:
+    """Tell Elias (Telegram, via Gamma HQ) about drafts he hasn't heard of. Quiet 11 PM-7 AM."""
+    import time
+
+    hour = int(time.strftime("%H"))
+    if hour >= 23 or hour < 7:
+        return 0  # never wake him; the note waits for the morning
+    try:
+        with open(_APPROVALS, encoding="utf-8") as f:
+            told = set(json.load(f).get("drafts", []))
+    except Exception:
+        told = set()
+    drafts = (_get("library") or {}).get("drafts", []) or []
+    new = [d for d in drafts if str(d.get("id")) not in told and str(d.get("status", "draft")) == "draft"]
+    if not new:
+        return 0
+    names = ", ".join(str(d.get("business_name", "?")) for d in new[:6]) + (" and more" if len(new) > 6 else "")
+    send(
+        f"Approval needed, sir: {len(new)} email draft{'s' if len(new) != 1 else ''} waiting for you "
+        f"({names}). Nothing has been sent. They're in your Morning Report on the Desktop; "
+        "reply 'show drafts' and I'll read one to you.",
+        to="elias",
+    )
+    told |= {str(d.get("id")) for d in new}
+    with open(_APPROVALS, "w", encoding="utf-8") as f:
+        json.dump({"drafts": sorted(told)}, f)
+    return len(new)
