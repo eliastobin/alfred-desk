@@ -138,8 +138,10 @@ def refresh_maps() -> bool:
                                   "https://github.com/eliastobin/gamma-hq.git", GAMMA_MAIN],
                            capture_output=True, timeout=300, creationflags=_NOWIN, stdin=subprocess.DEVNULL)
         else:
-            subprocess.run(git + ["-C", GAMMA_MAIN, "pull", "-q", "--ff-only"], capture_output=True,
-                           timeout=120, creationflags=_NOWIN, stdin=subprocess.DEVNULL)
+            # read-only clone: our map rebuild touches its tracked graphify-out, so match main exactly
+            for cmd in (["fetch", "-q", "origin", "main"], ["reset", "-q", "--hard", "origin/main"]):
+                subprocess.run(git + ["-C", GAMMA_MAIN, *cmd], capture_output=True,
+                               timeout=120, creationflags=_NOWIN, stdin=subprocess.DEVNULL)
         for root in GRAPHS.values():
             if os.path.isdir(root):
                 _graphify(["update", "."], cwd=root, timeout=1500)
