@@ -232,9 +232,15 @@ def inbox_once() -> int:
         nid = int(n.get("id", 0))
         try:
             sender = str(n.get("sender", "hq")).lower()
-            reply = _answer(str(n.get("body", "")), sender)
-            to = "elias" if sender == "elias" or reply.upper().startswith("FOR ELIAS:") else "hq"
-            send(reply, to=to, reply_to=nid)
+            body = str(n.get("body", ""))
+            # HQ's status notes ("Builder made a demo site...") need no answer: just read them.
+            if sender == "elias" or "?" in body:
+                reply = _answer(body, sender)
+                flagged = reply.upper().startswith("FOR ELIAS:")
+                if flagged:
+                    reply = reply[len("FOR ELIAS:"):].strip()
+                to = "elias" if sender == "elias" or flagged else "hq"
+                send(reply, to=to, reply_to=nid)
             _post(f"messages/{nid}/done", {})
             done += 1
         except Exception as exc:

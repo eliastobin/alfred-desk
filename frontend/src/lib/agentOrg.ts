@@ -27,7 +27,7 @@ export const WINGS: Wing[] = [
       a('Pool Refresher', 'Keeps the lead pool topped up', /pool|refresh/i, true),
       a('Lead Scorer', 'Scores every lead and writes why', /qualif|scor/i, true),
       a('Contact Finder', 'Finds the owner and the best way to reach them', /contact/i),
-      a('Researcher', 'Facts, competitors and design references', /research/i),
+      a('Researcher', 'Facts, competitors and design references', /research/i, true),
     ],
   },
   {
@@ -35,15 +35,15 @@ export const WINGS: Wing[] = [
     agents: [
       a('Designer', 'Picks each site’s look and signature idea', /design/i),
       a('Copywriter', 'Writes the words on every page', /copy/i),
-      a('Builder', 'Builds demo sites to the Gamma quality bar', /build/i),
+      a('Builder', 'Builds demo sites to the Gamma quality bar', /build/i, true),
       a('Image Maker', 'Finds free photos and makes graphics', /image|photo/i),
-      a('QA', 'Checks every page before anyone sees it', /\bqa\b|critic|quality/i),
+      a('QA', 'Checks every page before anyone sees it', /\bqa\b|critic|quality/i, true),
     ],
   },
   {
     key: 'sales', name: 'Sales', blurb: 'Drafts outreach. Nothing is sent without your approval', slot: 2,
     agents: [
-      a('Outreach Writer', 'Drafts personal outreach (drafts only)', /outreach|writer|draft/i),
+      a('Outreach Writer', 'Drafts personal outreach (drafts only)', /outreach|writer|draft/i, true),
       a('Approval Desk', 'Holds every draft until you tap Approve', /approv/i),
       a('Follow-up', 'Plans polite follow-ups', /follow/i),
       a('Reply Reader', 'Reads replies and sorts them', /repl/i),
