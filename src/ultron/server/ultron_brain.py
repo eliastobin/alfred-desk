@@ -506,6 +506,7 @@ def _modules() -> tuple[Any, ...]:
         assistant_tools,
         browser_control,
         gamma_hq,
+        media_tools,
         pc_control,
         self_dev,
         sentinel_mode,
@@ -513,6 +514,7 @@ def _modules() -> tuple[Any, ...]:
 
     modules: list[Any] = [
         gamma_hq,
+        media_tools,
         pc_control,
         browser_control,
         assistant_tools,

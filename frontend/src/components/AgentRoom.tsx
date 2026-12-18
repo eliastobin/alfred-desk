@@ -277,6 +277,7 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
           <small className={`ar-pill ar-${sel.status}`}>{label(sel.status, sel)}</small>
           <h2>{sel.agent.name}</h2>
           <p className="ar-role">{sel.agent.role}{sel.wing ? ` · ${sel.wing.name}` : ''}</p>
+          {sel.agent.skills?.length ? <p className="ar-role">Skills: {sel.agent.skills.join(', ')}</p> : null}
           {sel.status === 'soon' ? (
             <p className="ar-role">Not built yet. This desk lights up the moment it logs its first job in Gamma HQ.</p>
           ) : sel.rows.length ? (

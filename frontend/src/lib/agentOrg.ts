@@ -5,17 +5,17 @@
  * `built: false` agents show as dark "Coming soon" desks until then.
  */
 
-export type OrgAgent = { name: string; role: string; match: RegExp; built: boolean };
+export type OrgAgent = { name: string; role: string; match: RegExp; built: boolean; skills?: string[] };
 export type Wing = { key: string; name: string; blurb: string; slot: number; agents: OrgAgent[] };
 
-const a = (name: string, role: string, match: RegExp, built = false): OrgAgent => ({ name, role, match, built });
+const a = (name: string, role: string, match: RegExp, built = false, skills?: string[]): OrgAgent => ({ name, role, match, built, skills });
 
 /** slot = position on the 3x2 office floor: 0 1 2 on the back row, 3 4 5 in front; 4 is Command. */
 export const WINGS: Wing[] = [
   {
     key: 'command', name: 'Command', blurb: 'Runs the office and reports to you', slot: 4,
     agents: [
-      a('Alfred', 'Chief of Staff: runs the office, reports to you', /alfred|chief|ultron/i, true),
+      a('Alfred', 'Chief of Staff: runs the office, reports to you', /alfred|chief|ultron/i, true, ['gamma-hq', 'ponytail', 'map_folder (graphify)']),
       a('Record Keeper', 'Keeps the books: leads, runs and lessons', /record|keeper|memory/i, true),
       a('Watchdog', 'Watches every agent and flags trouble', /watchdog|monitor/i),
       a('Auditor', 'Checks the team’s work and proposes fixes', /audit/i, true),
@@ -28,7 +28,7 @@ export const WINGS: Wing[] = [
       a('Pool Refresher', 'Keeps the lead pool topped up', /pool|refresh/i, true),
       a('Lead Scorer', 'Scores every lead and writes why', /qualif|scor/i, true),
       a('Contact Finder', 'Finds the owner and the best way to reach them', /contact/i, true),
-      a('Researcher', 'Facts, competitors and design references', /research/i, true),
+      a('Researcher', 'Facts, competitors and design references', /research/i, true, ['map_folder (graphify)']),
     ],
   },
   {
@@ -36,15 +36,15 @@ export const WINGS: Wing[] = [
     agents: [
       a('Designer', 'Picks each site’s look and signature idea', /design/i),
       a('Copywriter', 'Writes the words on every page', /copy/i),
-      a('Builder', 'Builds demo sites to the Gamma quality bar', /build/i, true),
+      a('Builder', 'Builds demo sites to the Gamma quality bar', /build/i, true, ['frontend-design', 'design-system', 'scroll-craft']),
       a('Image Maker', 'Finds free photos and makes graphics', /image|photo/i),
-      a('QA', 'Checks every page before anyone sees it', /\bqa\b|critic|quality/i, true),
+      a('QA', 'Checks every page before anyone sees it', /\bqa\b|critic|quality/i, true, ['ponytail-review']),
     ],
   },
   {
     key: 'sales', name: 'Sales', blurb: 'Drafts outreach. Nothing is sent without your approval', slot: 2,
     agents: [
-      a('Outreach Writer', 'Drafts personal outreach (drafts only)', /outreach|writer|draft/i, true),
+      a('Outreach Writer', 'Drafts personal outreach (drafts only)', /outreach|writer|draft/i, true, ['brand']),
       a('Approval Desk', 'Holds every draft until you tap Approve', /approv/i),
       a('Follow-up', 'Plans polite follow-ups', /follow/i),
       a('Reply Reader', 'Reads replies and sorts them', /repl/i),
@@ -68,6 +68,7 @@ export const WINGS: Wing[] = [
       a('Ad Creative', 'Ad ideas and visuals', /\bads?\b|creative/i),
       a('SEO Checker', 'Checks how sites show up on Google', /seo/i),
       a('Analyst', 'Numbers: what works and what doesn’t', /analy|stat/i),
+      a('Video', 'Video desk: edits demo videos and makes images (drafts only)', /video/i, false, ['video_edit (ffmpeg)', 'video_ideas (idea bank)', 'make_image (ComfyUI)', 'HyperFrames (not working yet)']),
     ],
   },
 ];
