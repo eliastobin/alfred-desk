@@ -464,9 +464,9 @@ def _bugbounty_enabled() -> bool:
 
 
 def _gamma_brief() -> str:
-    from ultron.server.gamma_hq import GAMMA_BRIEF
+    from ultron.server import gamma_hq
 
-    return GAMMA_BRIEF
+    return gamma_hq.brief()
 
 
 def _guard_prompt() -> str:

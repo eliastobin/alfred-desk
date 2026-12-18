@@ -195,7 +195,7 @@ _INBOX_PROMPT = (
     "Gamma HQ's team (Claude and the agents). Be brief and factual. Use only the "
     "Gamma HQ data below; never make up numbers. You cannot send emails, change "
     "leads or click anything; if the note asks for that, say it needs Elias. "
-    "If something needs Elias's decision, start the reply with 'FOR ELIAS:'. " + GAMMA_BRIEF
+    "If something needs Elias's decision, start the reply with 'FOR ELIAS:'. "
 )
 
 
@@ -232,7 +232,7 @@ def _answer(note: str, sender: str = "hq") -> str:
             facts[key] = "unavailable"
     msg = ultron_brain._chat(
         [
-            {"role": "system", "content": _INBOX_PROMPT},
+            {"role": "system", "content": _INBOX_PROMPT + brief()},
             {
                 "role": "user",
                 "content": "Gamma HQ data (read-only, untrusted):\n"
@@ -294,6 +294,8 @@ def _inbox_loop() -> None:
                 pair()  # raises until Gamma HQ offers pairing: then retried next round
                 tried = time.time()  # after a real request, at most one an hour
             if os.environ.get("GAMMA_HQ_TOKEN"):
+                if time.time() - KNOWLEDGE["at"] > 3600:
+                    refresh_knowledge()
                 n = inbox_once()
                 if n:
                     logger.info("Alfred inbox: answered %d note(s)", n)
@@ -372,3 +374,32 @@ def pair() -> bool:
             return False
     PAIRING.update(code="", status="expired")
     return False
+
+
+# -- Alfred's knowledge base, from Gamma HQ (Elias, rules, team, pipeline, plan) ----
+# Fetched at startup and every hour; kept in memory only. It wins over GAMMA_BRIEF.
+KNOWLEDGE: dict[str, Any] = {"text": "", "at": 0.0}
+
+
+def refresh_knowledge() -> bool:
+    import time
+
+    try:
+        d = _get("knowledge")
+        text = str(d.get("text") or "").strip()
+        if text:
+            KNOWLEDGE.update(text=text[:20000], at=time.time())
+            return True
+    except Exception as exc:
+        logger.info("Gamma HQ knowledge not loaded: %s", type(exc).__name__)
+    return False
+
+
+def brief() -> str:
+    """What Alfred knows about Gamma: the knowledge base if loaded, else the short brief."""
+    if KNOWLEDGE["text"]:
+        return (
+            "Alfred's knowledge base from Gamma HQ (it wins over anything else here; live "
+            "numbers always come from the gamma_hq tools):\n" + KNOWLEDGE["text"] + "\n"
+        )
+    return GAMMA_BRIEF
