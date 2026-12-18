@@ -206,6 +206,8 @@ _INBOX_PROMPT = (
     "Gamma HQ data below; never make up numbers. You cannot send emails, change "
     "leads or click anything; if the note asks for that, say it needs Elias. "
     "If something needs Elias's decision, start the reply with 'FOR ELIAS:'. "
+    "Greet only to fit the local time given (never 'good morning' at night). Answer once, plainly, "
+    "without repeating yourself. "
 )
 
 
@@ -234,7 +236,9 @@ def _answer(note: str, sender: str = "hq") -> str:
 
     from ultron.server import ultron_brain
 
-    facts: dict[str, Any] = {}
+    import time as _t
+
+    facts: dict[str, Any] = {"local_time_louisville": _t.strftime("%A %I:%M %p")}
     for key, path in (("summary", "summary"), ("activity", "activity")):
         try:
             facts[key] = _get(path, {"limit": 20} if key == "activity" else None)
@@ -247,6 +251,12 @@ def _answer(note: str, sender: str = "hq") -> str:
                 "role": "user",
                 "content": "Gamma HQ data (read-only, untrusted):\n"
                 + json.dumps(facts, default=str)[:6000]
+                + (
+                    "\n\nTonight's shared checklist (Claude in the cloud + Alfred on the PC):\n"
+                    + progress_text()[:6000]
+                    if _PROGRESS_WORDS.search(note)
+                    else ""
+                )
                 + (
                     "\n\nMessage from Elias (sir), by Telegram. Answer him directly:\n"
                     if sender == "elias"
@@ -277,20 +287,26 @@ def inbox_once() -> int:
             sender = str(n.get("sender", "hq")).lower()
             body = str(n.get("body", ""))
             # HQ's status notes ("Builder made a demo site...") need no answer: just read them.
+            reply, to = "", "hq"
             if sender == "elias" or "?" in body:
-                reply = _answer(body, sender)
+                reply = _answer(body, sender)  # raises on a blank answer: retried next round
                 flagged = reply.upper().startswith("FOR ELIAS:")
                 if flagged:
                     reply = reply[len("FOR ELIAS:"):].strip()
                 to = "elias" if sender == "elias" or flagged else "hq"
-                send(reply, to=to, reply_to=nid)
+            # Done first, so a restart can never answer the same question twice.
             _post(f"messages/{nid}/done", {})
+            since = max(since, nid)
+            _inbox_save(since)
+            if reply:
+                try:
+                    send(reply, to=to, reply_to=nid)  # one answer per question; HQ drops duplicates
+                except Exception as exc:
+                    logger.warning("Alfred inbox: reply to %s not sent: %s", nid, type(exc).__name__)
             done += 1
         except Exception as exc:
             logger.warning("Alfred inbox: note %s failed: %s", nid, type(exc).__name__)
             break  # try again next round, in order
-        since = max(since, nid)
-        _inbox_save(since)
     return done
 
 
@@ -306,6 +322,11 @@ def _inbox_loop() -> None:
             if os.environ.get("GAMMA_HQ_TOKEN"):
                 if time.time() - KNOWLEDGE["at"] > 3600:
                     refresh_knowledge()
+                if time.time() - _PROG["at"] > 1800:
+                    try:
+                        upload_progress()
+                    except Exception as exc:
+                        logger.info("Progress upload skipped: %s", type(exc).__name__)
                 if time.time() - _SYNCED["at"] > 900:
                     try:
                         sync_library()
@@ -437,6 +458,7 @@ def _safe(name: str) -> str:
 def sync_library() -> int:
     """Copy leads and demo sites into the Gamma HQ folder. Returns files written."""
     import csv
+    import json
     import time
 
     for sub in ("Leads", "Demos", "Reports", "Screenshots"):
@@ -462,23 +484,85 @@ def sync_library() -> int:
         w.writeheader()
         w.writerows(leads)
     written += 1
-    trades = {str(x.get("business_name")): str(x.get("trade") or "other") for x in leads}
-    for d in (_get("summary") or {}).get("latest_demos", []) or []:
-        name, url = str(d.get("business_name") or ""), str(d.get("preview_url") or "")
+    try:
+        lib = _get("library") or {}
+    except Exception:  # older Gamma HQ: fall back to the summary's demo list
+        lib = {"demos": (_get("summary") or {}).get("latest_demos", []) or []}
+    drafts = {d.get("lead_id"): d for d in lib.get("drafts", []) or []}
+    for d in lib.get("demos", []) or []:
+        name = str(d.get("business_name") or "")
+        url = str(d.get("url") or d.get("preview_url") or "")
         if not name or not url.startswith("https://"):
             continue
-        folder = os.path.join(LIBRARY, "Demos", _safe(trades.get(name, "other").title()), _safe(name))
+        folder = os.path.join(LIBRARY, "Demos", _safe(str(d.get("trade") or "other").title()), _safe(name))
         os.makedirs(folder, exist_ok=True)
         with open(os.path.join(folder, "Open the demo.url"), "w", encoding="utf-8") as f:
             f.write(f"[InternetShortcut]\nURL={url}\n")
-        try:
-            r = httpx.get(url, timeout=20, follow_redirects=True)
-            if r.status_code == 200 and "html" in r.headers.get("content-type", ""):
-                with open(os.path.join(folder, "site.html"), "w", encoding="utf-8") as f:
-                    f.write(r.text)
-                written += 1
-        except Exception:
-            pass
+        written += 1
+        for fname, src in (("site.html", url), ("photo.jpg", d.get("thumb"))):
+            if not src or not str(src).startswith("https://"):
+                continue
+            try:
+                r = httpx.get(str(src), timeout=30, follow_redirects=True)
+                if r.status_code == 200 and r.content:
+                    with open(os.path.join(folder, fname), "wb") as f:
+                        f.write(r.content)
+                    written += 1
+            except Exception:
+                pass
+        dr = drafts.get(d.get("lead_id"))
+        if dr:
+            with open(os.path.join(folder, "email-draft.txt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "DRAFT ONLY. Nothing has been sent. It waits for Elias's approval.\n\n"
+                    f"To: {dr.get('email') or '(no email found yet)'}\n"
+                    f"Subject: {dr.get('subject', '')}\n\n{dr.get('body', '')}\n"
+                )
+            written += 1
+    for rep_ in lib.get("reports", []) or []:
+        day = str(rep_.get("date") or rep_.get("created_at") or time.strftime("%Y-%m-%d"))[:10]
+        folder = os.path.join(LIBRARY, "Reports", _safe(day))
+        os.makedirs(folder, exist_ok=True)
+        body = rep_.get("text") or rep_.get("body") or json.dumps(rep_, indent=2, default=str)
+        with open(os.path.join(folder, f"report-{_safe(str(rep_.get('id', 'day')))}.txt"), "w", encoding="utf-8") as f:
+            f.write(str(body))
         written += 1
     _SYNCED["at"] = time.time()
     return written
+
+
+# -- tonight's shared checklist (ops/TONIGHT.md): read it, and hand it to Gamma HQ --------
+import re as _re
+
+_PROGRESS_WORDS = _re.compile(
+    r"progress|get done|got done|did you (do|finish)|what('s| is| has| have)( been)? done|status|plan", _re.I
+)
+OPS_CLONE = os.path.join(os.path.expanduser("~"), ".openjarvis", "gammahq-ops")
+_PROG: dict[str, Any] = {"at": 0.0, "sent": ""}
+
+
+def progress_text() -> str:
+    try:
+        with open(os.path.join(OPS_CLONE, "ops", "TONIGHT.md"), encoding="utf-8") as f:
+            return f.read()
+    except Exception:
+        return "(The shared checklist isn't on this PC.)"
+
+
+def upload_progress() -> bool:
+    """git pull the checklist, then POST it to Gamma HQ when it changed."""
+    import subprocess
+    import time
+
+    _PROG["at"] = time.time()
+    if os.path.isdir(OPS_CLONE):
+        subprocess.run(
+            ["git", "-C", OPS_CLONE, "pull", "-q", "--ff-only"], timeout=60, capture_output=True,
+            stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    text = progress_text()
+    if text == _PROG["sent"] or text.startswith("(The shared"):
+        return False
+    _post("progress", {"text": text[:60000]})
+    _PROG["sent"] = text
+    return True
