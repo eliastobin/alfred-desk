@@ -190,8 +190,9 @@ def _about(md: str) -> str:
         text = open(md, encoding="utf-8", errors="replace").read(4000)
     except OSError:
         return ""
-    m = re.search(r"^description:\s*(.+)$", text, re.M)
-    return (m.group(1) if m else text.strip().splitlines()[0] if text.strip() else "")[:200]
+    m = re.search(r"^description:[ \t]*[>|]?-?[ \t]*\n?((?:.+\n?)(?:[ \t]+.+\n?)*)", text, re.M)
+    about = " ".join(m.group(1).split()) if m else (text.strip().splitlines() or [""])[0]
+    return about.strip("'\"")[:200]
 
 
 def add_skill_repo(url: str) -> dict[str, Any]:

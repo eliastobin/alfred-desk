@@ -201,13 +201,16 @@ export default function HubSettings() {
 .hub-tag{font-size:11px;padding:1px 7px;border-radius:999px;border:1px solid var(--line);white-space:nowrap}
 .hub-tag.free{border-color:#3fb37f;color:#7fe0b0}
 .hub-tag.locked{border-color:var(--acc);color:var(--acc)}
-.hub-btns{display:flex;gap:6px}
+.hub-btns{display:flex;gap:6px;flex:0 0 auto}
+.hub button{white-space:nowrap}
+.hub-list li>span:first-child{flex:1;min-width:0}
 .hub-row{display:flex;gap:6px;margin-bottom:8px}
 .hub-row input{flex:1;min-width:0}
 .hub textarea{width:100%;resize:vertical}
 .hub-row input,.hub textarea{height:44px;padding:0 10px;border:1px solid var(--line);border-radius:10px;background:#0a1a22;color:var(--text);font:inherit;font-size:14px}
 .hub textarea{height:auto;padding:8px 10px}
-.hub-row select{flex:0 0 auto}
+.hub-row select{flex:0 1 42%;min-width:0}
+.hub-row input{min-width:120px}
 .hub button{cursor:pointer;min-height:36px;padding:0 14px;border:1px solid var(--acc);border-radius:10px;background:transparent;color:var(--acc);font:inherit;font-size:13px}
 .hub button:hover:not(:disabled){background:color-mix(in srgb,var(--acc) 14%,transparent)}
 .hub button:disabled{opacity:.45;cursor:default}

@@ -41,6 +41,10 @@ TOOLS = [
          "end": _S, "text": _S, "size": _S}),
     _fn("video_ideas", "Search the idea bank of videos people made as code with Claude (prompts "
         "and descriptions). Read-only.", {"query": _S}),
+    _fn("demo_walkthrough", "Record smooth scroll-through videos (desktop and phone) of a demo "
+        "site with the caption 'Free preview built for <business>' and the Gamma logo. Saves drafts "
+        "in Gamma HQ\\Video Drafts\\<business>; nothing is posted or sent. Takes about 2 minutes.",
+        {"url": _S, "business": _S}),
     _fn("make_video", "Make a short AI video clip (about 3 seconds) with Wan 2.2 in ComfyUI on this "
         "PC (free, takes a few minutes). Saves a draft; nothing is posted.", {"prompt": _S}),
     _fn("make_image", "Make an image with ComfyUI on this PC (free). Says what's missing if "
@@ -250,6 +254,19 @@ def make_video(prompt: str) -> str:
     return _comfy_job(_wan(prompt, int(time.time()) % 2**31), ".mp4", 1800)
 
 
+def demo_walkthrough(url: str, business: str) -> str:
+    import sys
+
+    if not re.match(r"https?://", url or ""):
+        return "Give me the demo's web address."
+    r = subprocess.run([sys.executable, "-m", "ultron.server.walkthrough", url, business or "Demo"],
+                       capture_output=True, text=True, timeout=1200, creationflags=_NOWIN)
+    files = [ln for ln in r.stdout.splitlines() if ln.endswith(".mp4")]
+    if not files:
+        return "The walkthrough didn't record: " + r.stderr.strip()[-300:]
+    return "Drafts saved (nothing posted): " + "; ".join(files)
+
+
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
     try:
         if name == "map_folder":
@@ -258,6 +275,8 @@ def run(name: str, args: dict[str, Any], said: str = "") -> Any:
             return video_edit(args)
         if name == "video_ideas":
             return video_ideas(str(args.get("query", "")))
+        if name == "demo_walkthrough":
+            return demo_walkthrough(str(args.get("url", "")), str(args.get("business", "")))
         if name == "make_video":
             return make_video(str(args.get("prompt", "")))
         if name == "make_image":
