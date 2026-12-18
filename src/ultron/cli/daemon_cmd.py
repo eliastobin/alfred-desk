@@ -154,6 +154,17 @@ def _registered_pid_alive(pid: int) -> bool:
     """Reject reused Linux PIDs without comparing mutable wall-clock times."""
     if not _pid_alive(pid):
         return False
+    if sys.platform == "win32":
+        # Windows reuses PIDs quickly: only a live Python/Ultron process counts as the server,
+        # else a stale registration blocks Alfred's server from ever starting again.
+        try:
+            import psutil
+
+            p = psutil.Process(pid)
+            text = (p.name() + " " + " ".join(p.cmdline())).lower()
+            return "python" in text or "ultron" in text
+        except Exception:
+            return True
     if sys.platform != "linux":
         return True
     current = _linux_process_identity(pid)
