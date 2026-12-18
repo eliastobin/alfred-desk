@@ -84,6 +84,12 @@ TOOLS = [
         {"agent": {**_S, "description": "optional: only this agent"}},
     ),
     _fn(
+        "gamma_hq_knowledge",
+        "Alfred's knowledge base from Gamma HQ: Elias, the business, the rules, the team, the plan, "
+        "the brand and open items. Read it for any question about how Gamma works or what the plan is.",
+        {},
+    ),
+    _fn(
         "gamma_hq_message",
         "Send a short text note to Gamma HQ's team (Claude and the agents) through the message box, "
         "e.g. when the user says 'tell HQ to...' or 'ask the team...'. Text only: it changes no data.",
@@ -132,6 +138,10 @@ def send(body: str, to: str = "hq", reply_to: int | None = None) -> Any:
 
 
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
+    if name == "gamma_hq_knowledge":
+        if not KNOWLEDGE["text"]:
+            refresh_knowledge()
+        return KNOWLEDGE["text"] or GAMMA_BRIEF
     if name == "gamma_hq_message":
         try:
             send(str(args.get("body") or ""))

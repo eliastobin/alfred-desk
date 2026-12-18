@@ -412,7 +412,7 @@ _GUARD_CORE_TOOLS = (
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
     "You run Gamma Web Innovations' lead system, read-only: gamma_hq_summary (lead counts, top leads, last "
     "Scout run), gamma_hq_activity (what each agent did lately), gamma_hq_leads (search by trade, city, status, "
-    "score) and gamma_hq_lead (one lead). For any "
+    "score), gamma_hq_lead (one lead) and gamma_hq_knowledge (everything about Elias, Gamma, the rules and the plan: read it first for any question about the plan, what's next, the rules or how Gamma works). For any "
     "question about leads, Scout or the business pipeline, use these tools and never make up a number. "
     "Outreach emails are off until the workflow is proven; never offer to email leads. "
 )
@@ -464,9 +464,11 @@ def _bugbounty_enabled() -> bool:
 
 
 def _gamma_brief() -> str:
-    from ultron.server import gamma_hq
+    # The short brief only: the free model goes quiet under the full knowledge base,
+    # so that one is a tool (gamma_hq_knowledge) Alfred reads when he needs it.
+    from ultron.server.gamma_hq import GAMMA_BRIEF
 
-    return gamma_hq.brief()
+    return GAMMA_BRIEF
 
 
 def _guard_prompt() -> str:
@@ -582,7 +584,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     body = {
         "model": model_id,
         "messages": messages,
-        "max_tokens": 2000 if effort else 700,  # thinking counts toward the limit
+        "max_tokens": 2500,  # the free model thinks first, and thinking counts toward the limit
         "reasoning_effort": effort or os.environ.get("ULTRON_BRAIN_EFFORT", "none"),
         "temperature": float(
             os.environ.get("ULTRON_BRAIN_TEMP", "0.2")
