@@ -270,6 +270,9 @@ def _answer(note: str, sender: str = "hq") -> str:
                 + (
                     "\n\nTonight's shared checklist (Claude in the cloud + Alfred on the PC):\n"
                     + progress_text()[:6000]
+                    + "\n\nThis is a progress question: instead of 1-3 sentences, reply with a short plain "
+                    "list: 'Done:' then up to 8 lines in plain English (no file names, commits or code), "
+                    "half about the systems Claude and Alfred built tonight (from the checklist: new demo design, AI photos, Telegram fixes, Morning Report, Agent Room, folder of files, Pilot), half about the team numbers, then 'Still going:' with up to 3 lines. Keep each line short."
                     if _PROGRESS_WORDS.search(note)
                     else ""
                 )
@@ -282,7 +285,7 @@ def _answer(note: str, sender: str = "hq") -> str:
             },
         ],
         tools=False,
-        max_tokens=4000,  # the free model thinks first; thinking counts toward the limit
+        max_tokens=7000 if _PROGRESS_WORDS.search(note) else 4000,  # the free model thinks first; thinking counts
     )
     text = (msg.get("content") or "").strip()
     if not text:
