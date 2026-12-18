@@ -5,10 +5,46 @@
  * `built: false` agents show as dark "Coming soon" desks until then.
  */
 
-export type OrgAgent = { name: string; role: string; match: RegExp; built: boolean; skills?: string[] };
+export type OrgAgent = { name: string; role: string; match: RegExp; built: boolean; skills?: string[]; model?: string };
 export type Wing = { key: string; name: string; blurb: string; slot: number; agents: OrgAgent[] };
 
-const a = (name: string, role: string, match: RegExp, built = false, skills?: string[]): OrgAgent => ({ name, role, match, built, skills });
+/**
+ * Every desk's skills and, where a small free model on this PC fits the job, its own model.
+ * Desks without a model use Alfred's brain. All models listed here are local (Ollama/ComfyUI): $0.
+ */
+const DESK: Record<string, { skills: string[]; model?: string }> = {
+  'Record Keeper': { skills: ['gamma-hq (memory)', 'project_map'], model: 'qwen3:8b' },
+  'Watchdog': { skills: ['ponytail-audit', 'project_map'], model: 'qwen3:8b' },
+  'Auditor': { skills: ['ponytail-audit', 'ponytail-review', 'ponytail-debt'], model: 'deepseek-r1:14b' },
+  'Scout': { skills: ['gamma-hq (lead rules)'], model: 'qwen3:8b' },
+  'Pool Refresher': { skills: ['gamma-hq (lead rules)'] },
+  'Lead Scorer': { skills: ['gamma-hq (scoring)'], model: 'qwen3:14b' },
+  'Contact Finder': { skills: ['gamma-hq (contact rules)'], model: 'qwen3:8b' },
+  'Designer': { skills: ['frontend-design', 'design-system', 'brand'] },
+  'Copywriter': { skills: ['brand', 'gamma-hq (no invented facts)'], model: 'qwen3:14b' },
+  'Image Maker': { skills: ['make_image (Z-Image Turbo)', 'free stock rules'], model: 'z_image_turbo (ComfyUI)' },
+  'QA': { skills: ['ponytail-review', 'Gamma quality bar'], model: 'gemma4:12b (sees screenshots)' },
+  'Approval Desk': { skills: ['gamma-hq (approval rules)'] },
+  'Follow-up': { skills: ['brand'], model: 'qwen3:14b' },
+  'Reply Reader': { skills: ['brand'], model: 'qwen3:8b' },
+  'Call Prep': { skills: ['gamma-hq (call sheets)'], model: 'qwen3:14b' },
+  'Onboarding': { skills: ['gamma-hq (client checklist)'], model: 'qwen3:8b' },
+  'Launch': { skills: ['cloudflare deploy checklist (you deploy)'] },
+  'Care': { skills: ['ponytail', 'project_map'], model: 'qwen3-coder:30b' },
+  'Reviews': { skills: ['brand'], model: 'qwen3:8b' },
+  'Billing': { skills: ['gamma-hq (pricing)'], model: 'qwen3:8b' },
+  'Content': { skills: ['brand', 'yt-script', 'yt-seo'], model: 'qwen3:14b' },
+  'Ad Creative': { skills: ['brand', 'banner-design', 'make_image'], model: 'z_image_turbo (ComfyUI)' },
+  'SEO Checker': { skills: ['web-perf', 'yt-seo'], model: 'qwen3:8b' },
+  'Analyst': { skills: ['dataviz'], model: 'deepseek-r1:14b' },
+  'Video': { skills: [], model: 'wan2.2 + z_image_turbo (ComfyUI)' },
+  'Researcher': { skills: [], model: 'qwen3:14b' },
+  'Outreach Writer': { skills: ['gamma-hq (outreach rules)'], model: 'qwen3:14b' },
+};
+const a = (name: string, role: string, match: RegExp, built = false, skills: string[] = []): OrgAgent => {
+  const d = DESK[name];
+  return { name, role, match, built, skills: [...skills, ...(d?.skills ?? [])], model: d?.model };
+};
 
 /** slot = position on the 3x2 office floor: 0 1 2 on the back row, 3 4 5 in front; 4 is Command. */
 export const WINGS: Wing[] = [
