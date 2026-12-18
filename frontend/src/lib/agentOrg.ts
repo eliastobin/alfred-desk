@@ -20,7 +20,7 @@ const DESK: Record<string, { skills: string[]; model?: string }> = {
   'Pool Refresher': { skills: ['gamma-hq (lead rules)'] },
   'Lead Scorer': { skills: ['gamma-hq (scoring)'], model: 'qwen3:14b' },
   'Contact Finder': { skills: ['gamma-hq (contact rules)'], model: 'qwen3:8b' },
-  'Designer': { skills: ['ui-ux-pro-max', 'frontend-design', 'design-system', 'brand'] },
+  'Designer': { skills: ['prompt library (search first for client sites)', 'ui-ux-pro-max', 'frontend-design', 'design-system', 'brand'] },
   'Copywriter': { skills: ['brand', 'gamma-hq (no invented facts)'], model: 'qwen3:14b' },
   'Image Maker': { skills: ['make_image (Z-Image Turbo)', 'free stock rules'], model: 'z_image_turbo (ComfyUI)' },
   'QA': { skills: ['ponytail-review', 'Gamma quality bar'], model: 'gemma4:12b (sees screenshots)' },
