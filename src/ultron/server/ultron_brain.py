@@ -1061,6 +1061,10 @@ def _pilot(on: bool) -> str:
 
 _INSTANT: list[tuple[re.Pattern[str], Any]] = [
     (
+        re.compile(r"(what('?s| is| are) )?(the |my |your )?(status|numbers)( update| today)?( please)?\??", re.I),
+        lambda m: __import__("ultron.server.gamma_hq", fromlist=["x"]).numbers_said(),
+    ),
+    (
         re.compile(
             r"(please )?(exit|close|stop|end|leave|turn off|switch off|quit) "
             r"(the )?pilot( mode)?( please)?[.!]?",
@@ -2074,6 +2078,15 @@ async def ultron_hub_change(request: Request) -> dict[str, Any]:
     except ValueError as exc:
         return {"error": str(exc)}
     return {"ok": True}
+
+
+@ultron_router.get("/v1/ultron/numbers")
+def ultron_numbers(request: Request) -> dict[str, Any]:
+    """The orb's three live numbers (polled every 60 s)."""
+    _check(request)
+    from ultron.server import gamma_hq
+
+    return gamma_hq.numbers()
 
 
 @ultron_router.get("/v1/ultron/room")

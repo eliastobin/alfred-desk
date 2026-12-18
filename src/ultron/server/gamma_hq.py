@@ -243,6 +243,27 @@ def _approvals(summ: Any) -> list[dict[str, str]]:
     return out
 
 
+def numbers() -> dict[str, Any]:
+    """Three live numbers for the orb: leads today, demos ready, things waiting on Elias."""
+    try:
+        summ = _get("summary") or {}
+        leads = summ.get("leads") or {}
+        ready = sum(int(b.get("n") or 0) for b in leads.get("by_status") or [] if b.get("status") == "preview_built")
+        return {"live": True, "leads_today": int(leads.get("added_today") or 0), "demos_ready": ready,
+                "waiting": len(_approvals(summ))}
+    except Exception:
+        return {"live": False}
+
+
+def numbers_said() -> str:
+    n = numbers()
+    if not n.get("live"):
+        return UNREACHABLE
+    return (f"{n['leads_today']} new lead{'s' if n['leads_today'] != 1 else ''} today, sir, "
+            f"{n['demos_ready']} demo site{'s' if n['demos_ready'] != 1 else ''} ready, and "
+            f"{n['waiting']} thing{'s' if n['waiting'] != 1 else ''} waiting for your OK.")
+
+
 def room() -> dict[str, Any]:
     """The Agent Room's feed: live activity + summary, or why it isn't live (never raises)."""
     try:

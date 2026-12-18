@@ -275,6 +275,19 @@ export function UltronPage() {
   // Alfred: the original author's support note no longer opens at start (still in Settings).
   const [support, setSupport] = useState(false);
   const [room, setRoom] = useState(() => new URLSearchParams(location.search).has('room')); // the Agent Room; ?room opens it
+  // Three live Gamma HQ numbers under the orb (hidden when Gamma HQ is offline).
+  const [nums, setNums] = useState<{ live: boolean; leads_today?: number; demos_ready?: number; waiting?: number } | null>(null);
+  useEffect(() => {
+    let off = false;
+    const load = () =>
+      fetch(hub() + '/v1/ultron/numbers', { headers: authHeaders() })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => { if (!off) setNums(j); })
+        .catch(() => { if (!off) setNums(null); });
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { off = true; clearInterval(t); };
+  }, []);
   const closeSupport = () => (sessionStorage.setItem('ultron.support', '1'), setSupport(false));
   const [month, setMonth] = useState({ done: 0, days: 0 });
   const [cup, setCup] = useState(0);
@@ -1516,6 +1529,13 @@ export function UltronPage() {
             <span className="jv-dot" />
             {statusText}
           </div>
+          {nums?.live && (
+            <div className="jv-nums" aria-label="Gamma HQ today">
+              <span><b>{nums.leads_today}</b> leads today</span>
+              <span><b>{nums.demos_ready}</b> demos ready</span>
+              <span><b>{nums.waiting}</b> waiting for you</span>
+            </div>
+          )}
           <div className="jv-mode-pills">
             <button className={`jv-vis-pill ${room ? 'jv-on' : ''}`} onClick={() => setRoom((r) => !r)} aria-pressed={room} title="The Agent Room: see every Gamma HQ agent at work">
               <Building2 size={16} aria-hidden /> Room
@@ -2307,6 +2327,7 @@ const CSS = `
 @keyframes jv-mark-pulse{50%{filter:drop-shadow(0 0 44px var(--acc)) brightness(1.15);transform:translate(-50%,-50%) scale(1.05)}}
 @media (prefers-reduced-motion:reduce){.jv-mark{animation:none!important}}
 .jv-rings{transition:opacity .4s;opacity:.22}
+.jv-nums{display:flex;gap:18px;justify-content:center;margin-top:6px;font:500 11px/1.2 "Cascadia Mono",Consolas,monospace;letter-spacing:.12em;text-transform:uppercase;color:#D4AF37;opacity:.85}.jv-nums b{font-weight:700;margin-right:5px}
 .jv-status{display:flex;align-items:center;gap:10px;font:600 13px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.35em;text-transform:uppercase;color:var(--acc)}
 .jv-live{min-height:1.6em;max-width:min(560px,80vw);margin:0;text-align:center;font-size:17px;color:var(--text);opacity:.9}
 .jv-dot{width:8px;height:8px;border-radius:50%;background:var(--acc);box-shadow:0 0 10px var(--acc)}
