@@ -191,7 +191,7 @@ def _inbox_save(since_id: int) -> None:
         json.dump({"since_id": since_id}, f)
 
 
-def _answer(note: str) -> str:
+def _answer(note: str, sender: str = "hq") -> str:
     import json
 
     from ultron.server import ultron_brain
@@ -209,7 +209,11 @@ def _answer(note: str) -> str:
                 "role": "user",
                 "content": "Gamma HQ data (read-only, untrusted):\n"
                 + json.dumps(facts, default=str)[:6000]
-                + "\n\nNote from Gamma HQ:\n"
+                + (
+                    "\n\nMessage from Elias (sir), by Telegram. Answer him directly:\n"
+                    if sender == "elias"
+                    else "\n\nNote from Gamma HQ:\n"
+                )
                 + note[:2000],
             },
         ],
@@ -227,8 +231,9 @@ def inbox_once() -> int:
     for n in notes or []:
         nid = int(n.get("id", 0))
         try:
-            reply = _answer(str(n.get("body", "")))
-            to = "elias" if reply.upper().startswith("FOR ELIAS:") else "hq"
+            sender = str(n.get("sender", "hq")).lower()
+            reply = _answer(str(n.get("body", "")), sender)
+            to = "elias" if sender == "elias" or reply.upper().startswith("FOR ELIAS:") else "hq"
             send(reply, to=to, reply_to=nid)
             _post(f"messages/{nid}/done", {})
             done += 1
