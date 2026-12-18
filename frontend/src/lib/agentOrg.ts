@@ -26,7 +26,7 @@ export const WINGS: Wing[] = [
       a('Scout', 'Finds local businesses that need a better website', /scout/i, true),
       a('Pool Refresher', 'Keeps the lead pool topped up', /pool|refresh/i, true),
       a('Lead Scorer', 'Scores every lead and writes why', /qualif|scor/i, true),
-      a('Contact Finder', 'Finds the owner and the best way to reach them', /contact/i),
+      a('Contact Finder', 'Finds the owner and the best way to reach them', /contact/i, true),
       a('Researcher', 'Facts, competitors and design references', /research/i, true),
     ],
   },
