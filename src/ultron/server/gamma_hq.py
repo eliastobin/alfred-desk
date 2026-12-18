@@ -596,7 +596,8 @@ def sync_library() -> int:
 import re as _re
 
 _PROGRESS_WORDS = _re.compile(
-    r"progress|get done|got done|did you (do|finish)|what('s| is| has| have)( been)? done|status|plan", _re.I
+    r"progress|\bdone\b|did .{0,20}\b(do|finish|build|make|work)|accomplish|finished|built|overnight|"
+    r"last night|today|status|plan|update|what('s| is) new|working on", _re.I
 )
 OPS_CLONE = os.path.join(os.path.expanduser("~"), ".openjarvis", "gammahq-ops")
 _PROG: dict[str, Any] = {"at": 0.0, "sent": ""}
