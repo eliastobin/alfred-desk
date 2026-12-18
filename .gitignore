@@ -131,3 +131,7 @@ learning.db
 minion_logs/
 *.oj-debug.json
 oj-debug.*.json
+
+# graphify: commit only the report
+graphify-out/*
+!graphify-out/GRAPH_REPORT.md

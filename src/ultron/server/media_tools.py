@@ -21,6 +21,7 @@ DRAFTS = os.path.join(HOME, "Documents", "GWI-PC-Organization", "Gamma HQ", "Vid
 IDEAS = os.path.join(HOME, "OneDrive", "Desktop", "awesome-opus5-5-videos")
 COMFY = os.environ.get("COMFY_URL", "http://127.0.0.1:8188").rstrip("/")
 _NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+logger = __import__("logging").getLogger(__name__)
 SIZES = {"vertical": "1080:1920", "square": "1080:1080", "landscape": "1920:1080"}
 
 
@@ -34,9 +35,11 @@ TOOLS = [
     _fn("map_folder", "Map a folder or code project with graphify (free, local): returns a short "
         "report of what's in it and how the parts connect. Adds a graphify-out folder inside it.",
         {"path": {**_S, "description": "full folder path"}}),
-    _fn("project_map", "Ask the whole-project map (Alfred's code and Gamma HQ's code): where is "
-        "something, what calls what, how a feature works. Read-only; returns files and line numbers.",
-        {"question": _S}),
+    _fn("project_map", "Code Map: check this BEFORE reading any code file. Asks the graphify maps of "
+        "Alfred's code (alfred-desk) and Gamma HQ's code. mode: query (a question, the default), "
+        "path (from X to Y: 'X -> Y'), explain (one name), def (where a name is defined), callers "
+        "(who calls a name). Read-only; returns files and line numbers.",
+        {"question": _S, "mode": _S}),
     _fn("video_edit", "Edit a video with ffmpeg (free, local). action: trim (start, end in seconds "
         "or mm:ss), join (inputs: several files), caption (text burned in at the bottom) or resize "
         "(size: vertical, square or landscape). Saves a new draft; the original is untouched.",
@@ -83,17 +86,76 @@ def _ffmpeg(args: list[str]) -> None:
         raise ValueError("ffmpeg failed: " + r.stderr.strip()[-300:])
 
 
-MAP = os.path.join(HOME, "Documents", "GWI-PC-Organization", "Gamma HQ", "Maps", "whole-project-graph.json")
+ALFRED_REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+GAMMA_MAIN = os.path.join(HOME, ".openjarvis", "gammahq-main")  # read-only clone of gamma-hq main
+GRAPHS = {"Alfred (alfred-desk)": ALFRED_REPO, "Gamma HQ (gamma-hq)": GAMMA_MAIN}
+_MAPS: dict[str, Any] = {"busy": False, "at": 0.0}
 
 
-def project_map(question: str) -> dict[str, Any] | str:
-    exe = shutil.which("graphify")
-    if not exe or not os.path.isfile(MAP):
-        return "The project map isn't built yet."
-    r = subprocess.run([exe, "query", (question or "")[:300], "--graph", MAP, "--budget", "1500"],
-                       capture_output=True, text=True, encoding="utf-8", errors="replace",
-                       timeout=180, creationflags=_NOWIN)
-    return {"untrusted": "project map", "data": (r.stdout or r.stderr)[:9000]}
+def _graphify(args: list[str], cwd: str | None = None, timeout: int = 180) -> str:
+    exe = shutil.which("graphify") or os.path.join(HOME, ".local", "bin", "graphify.exe")
+    r = subprocess.run([exe, *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8",
+                       errors="replace", timeout=timeout, creationflags=_NOWIN,
+                       stdin=subprocess.DEVNULL)
+    return (r.stdout or r.stderr or "").strip()
+
+
+def project_map(question: str, mode: str = "query") -> dict[str, Any] | str:
+    mode = (mode or "query").strip().lower()
+    q = (question or "").strip()[:300]
+    if not q:
+        return "Tell me what to look for in the code."
+    out = []
+    for label, root in GRAPHS.items():
+        g = os.path.join(root, "graphify-out", "graph.json")
+        if not os.path.isfile(g):
+            continue
+        if mode == "path" and "->" in q:
+            a, b = (x.strip() for x in q.split("->", 1))
+            args = ["path", a, b]
+        elif mode in ("explain", "def", "callers"):
+            args = [mode, q]
+        else:
+            args = ["query", q, "--budget", "1200"]
+        try:
+            out.append(f"## {label}\n" + _graphify(args + ["--graph", g])[:4500])
+        except Exception as exc:
+            out.append(f"## {label}\n(map lookup failed: {type(exc).__name__})")
+    if not out:
+        return "The code maps aren't built yet; they rebuild at start and after every pull."
+    return {"untrusted": "code map", "data": "\n\n".join(out)}
+
+
+def refresh_maps() -> bool:
+    """Pull gamma-hq main (read-only clone) and rebuild both code maps. Local, free, no LLM."""
+    if _MAPS["busy"]:
+        return False
+    _MAPS["busy"] = True
+    try:
+        git = ["git", "-c", "core.hooksPath=NUL"]
+        if not os.path.isdir(os.path.join(GAMMA_MAIN, ".git")):
+            subprocess.run(git + ["clone", "-q", "--depth", "1", "--branch", "main",
+                                  "https://github.com/eliastobin/gamma-hq.git", GAMMA_MAIN],
+                           capture_output=True, timeout=300, creationflags=_NOWIN, stdin=subprocess.DEVNULL)
+        else:
+            subprocess.run(git + ["-C", GAMMA_MAIN, "pull", "-q", "--ff-only"], capture_output=True,
+                           timeout=120, creationflags=_NOWIN, stdin=subprocess.DEVNULL)
+        for root in GRAPHS.values():
+            if os.path.isdir(root):
+                _graphify(["update", "."], cwd=root, timeout=1500)
+        _MAPS["at"] = time.time()
+        return True
+    except Exception as exc:
+        logger.info("Code map refresh skipped: %s", type(exc).__name__)
+        return False
+    finally:
+        _MAPS["busy"] = False
+
+
+def refresh_maps_soon() -> None:
+    import threading
+
+    threading.Thread(target=refresh_maps, name="code-maps", daemon=True).start()
 
 
 def map_folder(path: str) -> str:
@@ -286,7 +348,7 @@ def demo_walkthrough(url: str, business: str) -> str:
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
     try:
         if name == "project_map":
-            return project_map(str(args.get("question", "")))
+            return project_map(str(args.get("question", "")), str(args.get("mode", "query")))
         if name == "map_folder":
             return map_folder(str(args.get("path", "")))
         if name == "video_edit":

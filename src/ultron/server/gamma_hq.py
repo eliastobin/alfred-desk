@@ -367,6 +367,12 @@ def inbox_once() -> int:
 def _inbox_loop() -> None:
     import time
 
+    try:  # fresh code maps at start (background, local)
+        from ultron.server import media_tools
+
+        media_tools.refresh_maps_soon()
+    except Exception:
+        pass
     tried = 0.0
     while True:
         try:
@@ -677,6 +683,9 @@ def upload_progress() -> bool:
         )
         refresh_knowledge()  # after every pull, so new docs reach Alfred at once
         _sync_skills()
+        from ultron.server import media_tools
+
+        media_tools.refresh_maps_soon()  # code maps follow the code
     text = progress_text()
     if text == _PROG["sent"] or text.startswith("(The shared"):
         return False
