@@ -68,7 +68,7 @@ export const WINGS: Wing[] = [
       a('Ad Creative', 'Ad ideas and visuals', /\bads?\b|creative/i),
       a('SEO Checker', 'Checks how sites show up on Google', /seo/i),
       a('Analyst', 'Numbers: what works and what doesn’t', /analy|stat/i),
-      a('Video', 'Video desk: edits demo videos and makes images (drafts only)', /video/i, false, ['video_edit (ffmpeg)', 'video_ideas (idea bank)', 'make_image (ComfyUI)', 'HyperFrames (not working yet)']),
+      a('Video', 'Video desk: edits demo videos and makes images (drafts only)', /video/i, false, ['video_edit (ffmpeg)', 'video_ideas (idea bank)', 'make_image (ComfyUI, Z-Image Turbo)', 'HyperFrames (not working yet)']),
     ],
   },
 ];

@@ -134,18 +134,54 @@ def video_ideas(query: str) -> dict[str, Any]:
             "data": [{"file": n, "excerpt": t} for _, n, t in hits[:5]]}
 
 
+def _zimage(prompt: str, seed: int) -> dict[str, Any]:
+    """ComfyUI's Z-Image Turbo graph: 8 steps, cfg 1, 1024x1024 (fits a 12 GB card)."""
+    return {
+        "1": {"class_type": "UNETLoader", "inputs": {"unet_name": "z_image_turbo_bf16.safetensors", "weight_dtype": "default"}},
+        "2": {"class_type": "CLIPLoader", "inputs": {"clip_name": "qwen_3_4b_fp8_mixed.safetensors", "type": "lumina2"}},
+        "3": {"class_type": "VAELoader", "inputs": {"vae_name": "ae.safetensors"}},
+        "4": {"class_type": "ModelSamplingAuraFlow", "inputs": {"model": ["1", 0], "shift": 3}},
+        "5": {"class_type": "CLIPTextEncode", "inputs": {"clip": ["2", 0], "text": prompt}},
+        "6": {"class_type": "ConditioningZeroOut", "inputs": {"conditioning": ["5", 0]}},
+        "7": {"class_type": "EmptySD3LatentImage", "inputs": {"width": 1024, "height": 1024, "batch_size": 1}},
+        "8": {"class_type": "KSampler", "inputs": {"model": ["4", 0], "positive": ["5", 0], "negative": ["6", 0],
+              "latent_image": ["7", 0], "seed": seed, "steps": 8, "cfg": 1, "sampler_name": "res_multistep",
+              "scheduler": "simple", "denoise": 1}},
+        "9": {"class_type": "VAEDecode", "inputs": {"samples": ["8", 0], "vae": ["3", 0]}},
+        "10": {"class_type": "SaveImage", "inputs": {"images": ["9", 0], "filename_prefix": "alfred"}},
+    }
+
+
 def make_image(prompt: str) -> str:
     import httpx
 
+    prompt = (prompt or "").strip()[:800]
+    if not prompt:
+        return "Tell me what the image should show."
     try:
-        info = httpx.get(f"{COMFY}/object_info/CheckpointLoaderSimple", timeout=5).json()
-        models = info["CheckpointLoaderSimple"]["input"]["required"]["ckpt_name"][0]
+        info = httpx.get(f"{COMFY}/object_info/UNETLoader", timeout=5).json()
+        models = info["UNETLoader"]["input"]["required"]["unet_name"][0]
     except Exception:
         return "ComfyUI isn't running. Open Comfy Desktop first, sir."
-    if not models:
-        return "ComfyUI has no image model yet. Elias needs to approve downloading one."
-    return (f"ComfyUI is ready with {', '.join(models[:3])}. The image workflow for that model "
-            "isn't wired up yet, so I can't make it automatically.")
+    if "z_image_turbo_bf16.safetensors" not in models:
+        return "ComfyUI doesn't have the Z-Image Turbo model yet."
+    r = httpx.post(f"{COMFY}/prompt", json={"prompt": _zimage(prompt, int(time.time()) % 2**31)}, timeout=30)
+    if r.status_code != 200:
+        return "ComfyUI refused the job: " + r.text[:300]
+    pid = r.json()["prompt_id"]
+    for _ in range(300):
+        time.sleep(2)
+        h = httpx.get(f"{COMFY}/history/{pid}", timeout=10).json().get(pid)
+        if h and h.get("outputs"):
+            img = next(iter(h["outputs"].values()))["images"][0]
+            data = httpx.get(f"{COMFY}/view", params=img, timeout=30).content
+            out = _draft(".png")
+            with open(out, "wb") as f:
+                f.write(data)
+            return f"Image draft saved: {out}"
+        if h and h.get("status", {}).get("status_str") == "error":
+            return "ComfyUI hit an error making that image."
+    return "The image took too long, so I stopped waiting."
 
 
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
