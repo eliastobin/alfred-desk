@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type React from 'react';
 import { useNavigate } from 'react-router';
-import { ChevronDown, Crosshair, Eye, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
+import { Building2, ChevronDown, Crosshair, Eye, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
 import { checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, onPhone, saveLink, speakNative, stopNative, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
@@ -11,6 +11,7 @@ import { useSupporter } from '../lib/early';
 import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
+import { AgentRoom } from '../components/AgentRoom';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 
@@ -99,6 +100,8 @@ const IDLE_RECORDER_RESET_MS = 12000;
 const HISTORY_LIMIT = 12;
 const FRESH_KEY = 'ultron.freshFrom'; // history before this (unix s) isn't sent to the model
 const NEW_CHAT = /^\W*(ultron\W+)?(start (a )?)?(new|fresh) (conversation|chat)\W*$|^\W*(ultron\W+)?forget (this|our) (conversation|chat)\W*$/i;
+const OPEN_ROOM = /\b(open|show|go to|take me to)( me)? (the |my )?(agent(s)? )?(room|office)\b/i;
+const CLOSE_ROOM = /\b(close|leave|exit) (the |my )?(agent(s)? )?(room|office)\b/i;
 const FOLLOW_UP_MS = 30000; // wake word needed again after 30 s of quiet
 // Saying just one of these while Ultron talks stops it, with no reply.
 const LEARN_VOICE = /\b(learn|train on|record|set up|remember) my voice\b/i;
@@ -270,6 +273,7 @@ export function UltronPage() {
   const tourRef = useRef(tour);
   // Alfred: the original author's support note no longer opens at start (still in Settings).
   const [support, setSupport] = useState(false);
+  const [room, setRoom] = useState(() => new URLSearchParams(location.search).has('room')); // the Agent Room; ?room opens it
   const closeSupport = () => (sessionStorage.setItem('ultron.support', '1'), setSupport(false));
   const [month, setMonth] = useState({ done: 0, days: 0 });
   const [cup, setCup] = useState(0);
@@ -828,6 +832,13 @@ export function UltronPage() {
       say({ role: 'user', text });
       if (LEARN_VOICE.test(text)) setTour(VOICE);
 
+      if (OPEN_ROOM.test(text) || CLOSE_ROOM.test(text)) {
+        const opening = !CLOSE_ROOM.test(text);
+        setRoom(opening);
+        say({ role: 'ultron', text: opening ? 'The office, sir.' : 'Very good, sir.' });
+        abortRef.current = null;
+        return resume();
+      }
       if (NEW_CHAT.test(text)) {
         historyRef.current = [];
         replyRef.current = '';
@@ -1505,6 +1516,9 @@ export function UltronPage() {
             {statusText}
           </div>
           <div className="jv-mode-pills">
+            <button className={`jv-vis-pill ${room ? 'jv-on' : ''}`} onClick={() => setRoom((r) => !r)} aria-pressed={room} title="The Agent Room: see every Gamma HQ agent at work">
+              <Building2 size={16} aria-hidden /> Room
+            </button>
             <button className={`jv-vis-pill ${vision ? 'jv-on' : ''}`} onClick={() => setVision((v) => !v)} aria-pressed={vision}>
               <Eye size={16} aria-hidden /> {vision ? 'Exit vision' : 'Vision mode'}
             </button>
@@ -1697,6 +1711,7 @@ export function UltronPage() {
         </div>
       )}
 
+      {room && <AgentRoom onClose={() => setRoom(false)} />}
       {tour !== null && <UltronTour key={tour} start={tour} onClose={closeTour} />}
       {support && tour === null && (
         <div className="jv-scrim jv-tour-scrim" onClick={closeSupport}>

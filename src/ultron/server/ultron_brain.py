@@ -411,7 +411,8 @@ _GUARD_CORE_TOOLS = (
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
     "You run Gamma Web Innovations' lead system, read-only: gamma_hq_summary (lead counts, top leads, last "
-    "Scout run), gamma_hq_leads (search by trade, city, status, score) and gamma_hq_lead (one lead). For any "
+    "Scout run), gamma_hq_activity (what each agent did lately), gamma_hq_leads (search by trade, city, status, "
+    "score) and gamma_hq_lead (one lead). For any "
     "question about leads, Scout or the business pipeline, use these tools and never make up a number. "
     "Outreach emails are off until the workflow is proven; never offer to email leads. "
 )
@@ -1993,6 +1994,15 @@ def ultron_pilot(request: Request, on: bool) -> dict[str, Any]:
     from ultron.server import pilot_mode
 
     return {"say": _pilot(on), "on": pilot_mode.STATE["on"]}
+
+
+@ultron_router.get("/v1/ultron/room")
+def ultron_room(request: Request) -> dict[str, Any]:
+    """The Agent Room: Gamma HQ's agent activity (read-only), polled by the HUD."""
+    _check(request)
+    from ultron.server import gamma_hq
+
+    return gamma_hq.room()
 
 
 @ultron_router.post("/v1/ultron/sentinel")
