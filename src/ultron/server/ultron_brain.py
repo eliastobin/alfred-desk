@@ -410,6 +410,10 @@ _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
+    "You run Gamma Web Innovations' lead system, read-only: gamma_hq_summary (lead counts, top leads, last "
+    "Scout run), gamma_hq_leads (search by trade, city, status, score) and gamma_hq_lead (one lead). For any "
+    "question about leads, Scout or the business pipeline, use these tools and never make up a number. "
+    "Outreach emails are off until the workflow is proven; never offer to email leads. "
 )
 _GUARD_BUGBOUNTY = (
     "For authorized bug-bounty work you have bugbounty_scope (start/show a session for a program the user is "
@@ -475,12 +479,14 @@ def _modules() -> tuple[Any, ...]:
     from ultron.server import (
         assistant_tools,
         browser_control,
+        gamma_hq,
         pc_control,
         self_dev,
         sentinel_mode,
     )
 
     modules: list[Any] = [
+        gamma_hq,
         pc_control,
         browser_control,
         assistant_tools,
