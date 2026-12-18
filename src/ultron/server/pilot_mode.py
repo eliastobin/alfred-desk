@@ -248,6 +248,18 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
             logger.warning("Pilot model %s failed; using the brain's", req["model"])
 
 
+def _talk_answer(said: str) -> str:
+    """A useful reply when Pilot has nothing to click: never a bare "I stopped"."""
+    try:
+        from ultron.server import gamma_hq
+
+        return gamma_hq._answer(said, sender="elias")
+    except Exception as exc:
+        logger.warning("Pilot fallback answer failed: %s", exc)
+        return ("I didn't see anything to click for that, sir. Ask me again in a moment, "
+                "or text me on Telegram for a progress report.")
+
+
 def _post(httpx, url: str, body: dict[str, Any], headers: dict[str, str]):  # noqa: ANN001
     with httpx.stream(
         "POST", url, json=body, headers=headers, timeout=httpx.Timeout(60, read=20)
@@ -476,12 +488,12 @@ def run(conv: str, said: str, run_tool=None):  # noqa: ANN001, PLR0912, PLR0915 
             if not acted:  # the model wrote no command: say so, never a bare "Done."
                 last = done_lines[-1].split(" -> ", 1)[-1] if done_lines else ""
                 failed = re.match(r"I couldn't|I can't|That isn't", last)
-                yield finish(
-                    last
-                    if failed
-                    else "I couldn't work out what to do next, so I stopped.",
-                    "stopped",
-                )
+                if failed:
+                    yield finish(last, "stopped")
+                    return
+                # A question, not a screen job (Pilot stays on all day): answer it like
+                # Telegram does, from Gamma HQ, the knowledge base and the shared checklist.
+                yield finish(_talk_answer(said), "done")
                 return
         yield finish(
             "I stopped after several steps; tell me if there's more to do.", "done"

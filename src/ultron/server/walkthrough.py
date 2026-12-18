@@ -19,6 +19,7 @@ import time
 HOME = os.path.expanduser("~")
 DRAFTS = os.path.join(HOME, "Documents", "GWI-PC-Organization", "Gamma HQ", "Video Drafts")
 LOGO = os.path.join(HOME, ".openjarvis", "gamma-logo-gold.png")
+FONT = "C\\:/Windows/Fonts/seguisb.ttf"  # Segoe UI Semibold (ffmpeg needs the colon escaped)
 SIZES = {"desktop": ({"width": 1920, "height": 1080}, 1), "phone": ({"width": 390, "height": 693}, 1080 / 390)}
 SCROLL_S, FPS, HOLD_S = 18, 30, 1.5
 
@@ -49,8 +50,9 @@ def record(url: str, business: str) -> list[str]:
             out = os.path.join(out_dir, f"{safe} - walkthrough {kind} - {time.strftime('%Y%m%d-%H%M')}.mp4")
             w = int(view["width"] * scale) // 2 * 2
             fs, lw = ("h/26", w // 10) if kind == "desktop" else ("h/40", w // 5)
-            vf = (f"[1:v]scale={lw}:-1[lg];[0:v]scale={w}:-2[v];[v][lg]overlay=W-w-40:40[o];"
-                  f"[o]drawtext=text='{caption}':fontcolor=white:fontsize={fs}:box=1:boxcolor=black@0.55:"
+            vf = (f"[1:v]format=rgba,colorkey=black:0.18:0.12,scale={lw}:-1[lg];[0:v]scale={w}:-2[v];"
+                  f"[v][lg]overlay=W-w-40:40[o];[o]drawtext=fontfile='{FONT}':text='{caption}':"
+                  f"fontcolor=white:fontsize={fs}:box=1:boxcolor=black@0.55:"
                   "boxborderw=18:x=(w-text_w)/2:y=h-text_h-h/14,format=yuv420p")
             proc = subprocess.Popen([ff, "-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", str(FPS),
                                      "-c:v", "mjpeg", "-i", "-", "-i", LOGO, "-filter_complex", vf, "-c:v", "libx264",
