@@ -359,6 +359,12 @@ def _inbox_loop() -> None:
                         upload_progress()
                     except Exception as exc:
                         logger.info("Progress upload skipped: %s", type(exc).__name__)
+                if time.time() - _REPORT["at"] > 3600:
+                    try:
+                        morning_report()
+                    except Exception as exc:
+                        _REPORT["at"] = time.time()
+                        logger.info("Morning report skipped: %s", type(exc).__name__)
                 if time.time() - _AUDIT["at"] > 7200:
                     try:
                         self_audit()
@@ -663,3 +669,152 @@ def self_audit() -> str:
     subprocess.run(git + ["commit", "-qam", f"Alfred self-audit {stamp}"], **kw)
     subprocess.run(git + ["push", "-q", "origin", "HEAD:claude/project-thread-9mh3lh"], **kw)
     return findings
+
+
+# -- the Morning Report: one page on the Desktop with everything the team did ---------------
+def _md_checklist(text: str) -> list[tuple[str, str, str]]:
+    """(section, mark, item) from TONIGHT.md lines like '- [x] item'."""
+    out, section = [], ""
+    for line in text.splitlines():
+        if line.startswith("## "):
+            section = line[3:].strip()
+        m = _re.match(r"- \[([ x~])\] (.*)", line)
+        if m:
+            out.append((section, m.group(1), m.group(2)))
+    return out
+
+
+def morning_report() -> str:
+    """Write 'Morning Report.html' in the Gamma HQ folder and a shortcut on the Desktop."""
+    import html
+    import time
+
+    e = html.escape
+    summary, lib, act = {}, {}, {}
+    for name, path, params in (("summary", "summary", None), ("lib", "library", None), ("act", "activity", {"limit": 40})):
+        try:
+            val = _get(path, params) or {}
+        except Exception:
+            val = {}
+        if name == "summary":
+            summary = val
+        elif name == "lib":
+            lib = val
+        else:
+            act = val
+    pipe = summary.get("pipeline", {}) or {}
+    demos = lib.get("demos", []) or []
+    drafts = lib.get("drafts", []) or []
+    agents = act.get("agents", []) or []
+    events = act.get("events") or act.get("items") or act.get("recent") or []
+    try:
+        upload_progress()  # pulls the latest checklist first
+    except Exception:
+        pass
+    checklist = _md_checklist(progress_text())
+    done = [c for c in checklist if c[1] == "x"]
+    open_ = [c for c in checklist if c[1] != "x"]
+
+    def stat(label: str, value: Any, warm: bool = False) -> str:
+        return f'<div class="stat{" warm" if warm else ""}"><span>{e(label)}</span><b>{e(str(value))}</b></div>'
+
+    stats = "".join([
+        stat("Leads found", (summary.get("leads") or {}).get("total", "-") if isinstance(summary.get("leads"), dict) else summary.get("leads", "-")),
+        stat("Scored", pipe.get("scored_today", "-")),
+        stat("Researched", pipe.get("researched_today", "-")),
+        stat("Demo sites", pipe.get("demos_total", len(demos))),
+        stat("Drafts for you", pipe.get("drafts_waiting", len(drafts)), warm=True),
+    ])
+    cards = []
+    for d in demos:
+        url = str(d.get("url") or d.get("preview_url") or "")
+        thumb = d.get("thumb") or (url + "/img/0" if d.get("photos") else "")
+        img = f'<img src="{e(thumb)}" alt="" loading="lazy" onerror="this.remove()">' if thumb else '<div class="noimg">Photos coming</div>'
+        ver = d.get("design_version")
+        cards.append(
+            f'<a class="demo" href="{e(url)}" target="_blank" rel="noopener">{img}<div class="dtxt">'
+            f'<b>{e(str(d.get("business_name", "")))}</b><span>{e(str(d.get("trade", "")).title())} · '
+            f'{e(str(d.get("city", "")))}, {e(str(d.get("state", "")))} · score {e(str(d.get("qualifier_score", "-")))}'
+            f'{" · design v" + e(str(ver)) if ver else ""}</span></div><i>Open demo →</i></a>'
+        )
+    draft_html = "".join(
+        f'<details class="draft"><summary><b>{e(str(x.get("business_name", "")))}</b> — {e(str(x.get("subject", "")))}'
+        f'<em>{"no email found yet" if not x.get("email") else e(str(x.get("email")))}</em></summary>'
+        f'<pre>{e(str(x.get("body", "")))}</pre></details>'
+        for x in drafts
+    ) or "<p class=muted>No drafts yet.</p>"
+    team = "".join(
+        f'<li><b>{e(str(a.get("agent", "")))}</b> <span class=muted>{e(str(a.get("actions_24h", 0)))} jobs in 24 h · last {e(str(a.get("last_at", ""))[11:16])}</span>'
+        f'<br>{e(str(a.get("last_details") or a.get("last_action") or ""))}</li>'
+        for a in agents
+    )
+    feed = "".join(
+        f'<li><b>{e(str(v.get("agent", "")))}</b> {e(str(v.get("details") or v.get("action") or ""))}</li>'
+        for v in events[:15] if isinstance(v, dict)
+    )
+    def short(i: str) -> str:
+        i = _re.sub(r"\s*\((done|NOT done)[^)]*\)?.*$", "", i).strip()
+        return i if len(i) < 170 else i[:167].rsplit(" ", 1)[0] + "…"
+
+    did = "".join(f'<li>{e(short(i))}</li>' for _, _, i in done)
+    todo = "".join(f'<li><span class="tag">{"in progress" if m == "~" else "to do"}</span>{e(short(i))}</li>' for _, m, i in open_)
+    shots_dir = os.path.join(LIBRARY, "Screenshots")
+    shots = sorted(
+        (f for f in os.listdir(shots_dir) if f.lower().endswith((".jpg", ".png"))) if os.path.isdir(shots_dir) else [],
+        key=lambda f: os.path.getmtime(os.path.join(shots_dir, f)), reverse=True,
+    )[:6]
+    gallery = "".join(f'<a href="Screenshots/{e(f)}" target="_blank"><img src="Screenshots/{e(f)}" alt="{e(f)}" loading="lazy"></a>' for f in shots)
+    hour = int(time.strftime("%H"))
+    hello = "Good morning, sir." if 4 <= hour < 12 else "Good afternoon, sir." if hour < 17 else "Good evening, sir."
+    page = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Morning Report · Gamma HQ</title><style>
+:root{{--navy:#0a192f;--panel:#0f2340;--line:#1f3a5f;--gold:#d4af37;--text:#e8edf5;--muted:#9aa8bd}}
+*{{box-sizing:border-box}}body{{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#1b3358 0,transparent 60%),var(--navy);color:var(--text);font:16px/1.55 "Segoe UI",system-ui,sans-serif}}
+main{{max-width:1180px;margin:0 auto;padding:48px 24px 80px}}
+h1{{font:600 clamp(34px,5vw,56px)/1.05 Georgia,serif;color:var(--gold);margin:0 0 6px;animation:rise .8s ease both}}
+h2{{font:600 13px/1 "Segoe UI";letter-spacing:.18em;text-transform:uppercase;color:var(--gold);margin:44px 0 14px}}
+.sub{{color:var(--muted);margin:0 0 28px}}.muted{{color:var(--muted)}}
+.stats{{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}}
+.stat{{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px 18px;animation:rise .7s ease both}}
+.stat span{{display:block;color:var(--muted);font-size:13px}}.stat b{{font:600 34px/1.2 Georgia,serif}}.stat.warm{{border-color:var(--gold)}}.stat.warm b{{color:var(--gold)}}
+.demos{{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}}
+.demo{{display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;color:inherit;text-decoration:none;transition:transform .25s ease,border-color .25s}}
+.demo:hover,.demo:focus-visible{{transform:translateY(-3px);border-color:var(--gold);outline:none}}
+.demo img,.noimg{{width:100%;aspect-ratio:16/10;object-fit:cover;background:#13294a;display:grid;place-items:center;color:var(--muted)}}
+.dtxt{{padding:14px 16px 4px}}.dtxt b{{display:block;font-size:18px}}.dtxt span{{color:var(--muted);font-size:14px}}.demo i{{padding:6px 16px 16px;color:var(--gold);font-style:normal;font-size:14px}}
+.cols{{display:grid;grid-template-columns:1fr 1fr;gap:20px}}@media(max-width:820px){{.cols{{grid-template-columns:1fr}}}}
+.box{{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px}}
+ul{{margin:0;padding-left:18px}}li{{margin:0 0 10px}}.box li::marker{{color:var(--gold)}}
+.tag{{display:inline-block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--gold);color:var(--gold);border-radius:999px;padding:0 8px;margin-right:8px}}
+.draft{{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin:0 0 10px;padding:12px 16px}}
+.draft summary{{cursor:pointer}}.draft em{{float:right;color:var(--muted);font-style:normal;font-size:13px}}.draft pre{{white-space:pre-wrap;font:14px/1.6 "Segoe UI";color:#cfd8e6}}
+.gallery{{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}}.gallery img{{width:100%;aspect-ratio:16/10;object-fit:cover;object-position:top;border-radius:12px;border:1px solid var(--line)}}
+.rule{{margin-top:40px;padding:14px 18px;border:1px solid var(--gold);border-radius:12px;color:var(--gold)}}
+@keyframes rise{{from{{opacity:0;transform:translateY(10px)}}to{{opacity:1;transform:none}}}}
+@media(prefers-reduced-motion:reduce){{*{{animation:none!important;transition:none!important}}}}
+</style></head><body><main>
+<h1>{hello}</h1><p class="sub">Here's what your team did while you were away. Updated {e(time.strftime("%A %d %B, %I:%M %p"))} by Alfred · refreshes every hour.</p>
+<div class="stats">{stats}</div>
+<h2>Demo sites built for real Louisville businesses</h2><div class="demos">{"".join(cards) or "<p class=muted>No demos yet.</p>"}</div>
+<h2>Email drafts waiting for your approval</h2>{draft_html}
+<div class="cols"><div><h2>Done overnight (Claude + Alfred)</h2><div class="box"><ul>{did or "<li>Nothing ticked yet.</li>"}</ul></div></div>
+<div><h2>Still open</h2><div class="box"><ul>{todo or "<li>Everything on the list is done.</li>"}</ul></div></div></div>
+<h2>The team</h2><div class="box"><ul>{team or "<li class=muted>No activity data.</li>"}</ul></div>
+{"<h2>Just now</h2><div class=box><ul>" + feed + "</ul></div>" if feed else ""}
+{"<h2>Screenshots</h2><div class=gallery>" + gallery + "</div>" if gallery else ""}
+<p class="rule">Nothing has been sent, posted, spent or deleted. Every email waits for you.</p>
+</main></body></html>"""
+    os.makedirs(LIBRARY, exist_ok=True)
+    out = os.path.join(LIBRARY, "Morning Report.html")
+    with open(out, "w", encoding="utf-8") as f:
+        f.write(page)
+    for desk in (os.path.join(os.path.expanduser("~"), "OneDrive", "Desktop"), os.path.join(os.path.expanduser("~"), "Desktop")):
+        if os.path.isdir(desk):
+            with open(os.path.join(desk, "Morning Report.url"), "w", encoding="utf-8") as f:
+                f.write("[InternetShortcut]\nURL=file:///" + out.replace("\\", "/").replace(" ", "%20") + "\n")
+            break
+    _REPORT["at"] = time.time()
+    return out
+
+
+_REPORT: dict[str, Any] = {"at": 0.0}
