@@ -390,7 +390,7 @@ export function VisionMode({
         </div>
         <div className="jv-vis-bar">
           {float === 'none' ? (
-            <button onClick={() => void mini()} title="Float the camera over other apps while Ultron works">
+            <button onClick={() => void mini()} title="Float the camera over other apps while Alfred works">
               ⧉ Mini
             </button>
           ) : (

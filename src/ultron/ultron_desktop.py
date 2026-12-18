@@ -856,23 +856,38 @@ def float_hud(on: bool) -> None:
 
 
 def orb_frames(state: str, size: int):
-    """The floating orb: loops rendered from the HUD's v3 neural orb (scripts/make_widget_orb.py)."""
-    from PIL import Image, ImageOps, ImageSequence
+    """The floating mark: the Gamma logo with a breathing gold glow (stronger while active)."""
+    import math
 
-    look = {"follow": "hearing", "starting": "idle", "paused": "idle"}.get(state, state)
+    from PIL import Image, ImageFilter, ImageOps
+
+    with Image.open(Path(__file__).with_name("widget_orb") / "gamma-mark.png") as im:
+        mark = im.convert("RGBA").resize(
+            (round(size * 0.72), round(size * 0.72)), Image.LANCZOS
+        )
+    if state in ("starting", "paused"):  # grey while starting up or with the mic off
+        mark = Image.merge(
+            "RGBA",
+            (*ImageOps.grayscale(mark).convert("RGB").split(), mark.getchannel("A")),
+        )
+    off = (size - mark.size[0]) // 2
+    halo = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    halo.alpha_composite(mark, (off, off))
+    halo = halo.filter(ImageFilter.GaussianBlur(size * 0.07))
+    active = state in ("hearing", "thinking", "speaking", "follow")
+    n = 24
     frames = []
-    with Image.open(Path(__file__).with_name("widget_orb") / f"{look}.webp") as im:
-        for f in ImageSequence.Iterator(im):
-            f = f.convert("RGBA").resize((size, size), Image.LANCZOS)
-            if state in (
-                "starting",
-                "paused",
-            ):  # grey while starting up or with the mic off
-                f = Image.merge(
-                    "RGBA",
-                    (*ImageOps.grayscale(f).convert("RGB").split(), f.getchannel("A")),
-                )
-            frames.append(f)
+    for i in range(n):
+        k = 0.5 - 0.5 * math.cos(2 * math.pi * i / n)  # 0..1..0
+        glow = (0.55 + 0.45 * k) if active else (0.45 + 0.2 * k)
+        f = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        f.alpha_composite(
+            Image.merge(
+                "RGBA", (*halo.split()[:3], halo.getchannel("A").point(lambda v, g=glow: int(v * g)))
+            )
+        )
+        f.alpha_composite(mark, (off, off))
+        frames.append(f)
     return frames
 
 
@@ -908,7 +923,7 @@ class Widget:
             "-topmost", True, "-transparentcolor", self.KEY, "-alpha", 0.4
         )
         self.win.configure(bg=self.KEY)
-        self.LABEL_H = round(self.SIZE * 0.3)
+        self.LABEL_H = 0  # no name under the mark: the logo says it
         self.canvas = tk.Canvas(
             self.win,
             width=self.SIZE,
@@ -919,15 +934,6 @@ class Widget:
         )
         self.canvas.pack()
         self.img = self.canvas.create_image(0, 0, anchor="nw")
-        # "ULTRON" under the orb — shadow first for legibility on any wallpaper.
-        font = ("Segoe UI", max(10, round(self.SIZE * 0.16)), "bold")
-        ty = self.SIZE + self.LABEL_H // 2
-        self.canvas.create_text(
-            self.SIZE // 2 + 1, ty + 1, text="ALFRED", fill="#0A192F", font=font
-        )
-        self.canvas.create_text(
-            self.SIZE // 2, ty, text="ALFRED", fill="#D4AF37", font=font
-        )
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
         # keep it on screen, counting every monitor (the virtual desktop)
@@ -962,7 +968,7 @@ class Widget:
         threading.Thread(target=render, daemon=True, name="ultron-orb").start()
         self._pill_init(tk, sw)
         self.menu = tk.Menu(self.win, tearoff=0)
-        self.menu.add_command(label="Open Ultron", command=open_hud)
+        self.menu.add_command(label="Open Alfred", command=open_hud)
         self.menu.add_command(label="Hide this widget", command=app.toggle_widget)
         for ev, fn in (
             ("<ButtonPress-1>", self._down),
