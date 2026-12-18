@@ -273,6 +273,23 @@ def stop_services() -> None:
             pass
 
 
+def stop_hud() -> None:
+    """Stop the HUD web server on HUD_PORT if it is Alfred's own (vite under alfred-desk)."""
+    import psutil
+
+    for c in psutil.net_connections("tcp"):
+        if c.laddr and c.laddr.port == HUD_PORT and c.status == "LISTEN" and c.pid:
+            try:
+                proc = psutil.Process(c.pid)
+                if str(ROOT).lower() in " ".join(proc.cmdline()).lower():
+                    for parent in proc.parents():
+                        if "ultron" in " ".join(parent.cmdline()).lower() and "desktop" not in " ".join(parent.cmdline()):
+                            parent.terminate()
+                    proc.terminate()
+            except psutil.Error:
+                pass
+
+
 def set_autostart(on: bool) -> None:
     import winreg
 
@@ -800,7 +817,7 @@ def open_hud() -> None:
         for _ in range(120):
             env = os.environ.get("ULTRON_HUD_PORT", "")
             ports = [int(env)] if env.isdigit() else range(5173, 5183)
-            port = next((p for p in ports if _is_hud(p)), None)
+            port = next((p for p in ports if _port_open(p) and _is_hud(p)), None)
             if port:
                 url = (
                     f"http://localhost:{port}/ultron?app=1"  # app=1: the page can float
@@ -808,10 +825,17 @@ def open_hud() -> None:
                 break
             time.sleep(1)
         if EDGE:  # fixed exe paths, arg lists, no shell (semgrep false positive)
-            subprocess.Popen(
-                [str(EDGE), f"--app={url}", "--window-size=1280,820"],  # nosemgrep
-                creationflags=NOWIN,
-            )
+            # Edge can swallow a launch (e.g. while its last window is still closing): retry.
+            for _try in range(3):
+                subprocess.Popen(
+                    [str(EDGE), f"--app={url}", "--window-size=1280,820"],  # nosemgrep
+                    creationflags=NOWIN,
+                )
+                for _ in range(20):
+                    time.sleep(0.5)
+                    if _hud_window():
+                        return
+                log.warning("Alfred window did not appear; opening it again")
         else:
             webbrowser.open(url)
 
@@ -1255,11 +1279,37 @@ class UltronApp:
         self.s["widget"] = not self.s.get("widget", True)
         save_settings(self.s)
 
-    def quit(self, icon, _item) -> None:
-        self.mouth.stop()
-        stop_services()
+    def quit(self, icon=None, _item=None) -> None:
+        """Quit Alfred completely: window, tray, orb, server and HUD. Exit 0 ends the watchdog."""
+        log.info("Quitting")
         self.done = True
-        icon.stop()
+        try:
+            self.mouth.stop()
+        except Exception:
+            pass
+        if hwnd := _hud_window():
+            ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        stop_services()
+        stop_server()
+        stop_hud()
+        try:
+            (icon or self.icon).stop()
+        except Exception:
+            pass
+        os._exit(0)
+
+    def _watch_window(self) -> None:
+        """Closing the Alfred window (X) quits Alfred fully, once the window has been shown."""
+        seen, gone = False, 0
+        while not self.done:
+            time.sleep(2)
+            if _hud_window():
+                seen, gone = True, 0
+            elif seen:
+                gone += 1
+                if gone >= 2:  # ~4 s with no window: the user closed it
+                    log.info("Window closed: quitting")
+                    self.quit()
 
     def _boot(self) -> None:
         self.set_state("starting")
@@ -1280,6 +1330,7 @@ class UltronApp:
             self.menu(),
         )
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
+        threading.Thread(target=self._watch_window, daemon=True, name="ultron-window").start()
         self.icon.run_detached()  # tray runs in the background; the widget needs the main thread
         Widget(self).run()
 
