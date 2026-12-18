@@ -137,7 +137,7 @@ function loadSettings(): Settings {
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'browser', accent: 'alfred' });
     // Ultron -> Alfred: gold on navy, and he calls you "sir" (never "boss").
-    if (saved.alfred !== 1) Object.assign(saved, { alfred: 1, accent: 'alfred', callMe: 'sir' });
+    if ((saved.alfred ?? 0) < 2) Object.assign(saved, { alfred: 2, accent: 'alfred', callMe: 'sir', engine: 'browser', browserVoice: '', lang: 'en-GB' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     return { ...DEFAULTS, ...saved };
