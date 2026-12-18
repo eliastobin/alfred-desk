@@ -18,6 +18,7 @@ export const WINGS: Wing[] = [
       a('Alfred', 'Chief of Staff: runs the office, reports to you', /alfred|chief|ultron/i, true),
       a('Record Keeper', 'Keeps the books: leads, runs and lessons', /record|keeper|memory/i, true),
       a('Watchdog', 'Watches every agent and flags trouble', /watchdog|monitor/i),
+      a('Auditor', 'Checks the team’s work and proposes fixes', /audit/i, true),
     ],
   },
   {
