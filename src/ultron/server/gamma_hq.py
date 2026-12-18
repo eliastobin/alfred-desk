@@ -379,6 +379,14 @@ def _inbox_loop() -> None:
             if not _key_works() and os.environ.get("GAMMA_HQ_URL") and time.time() - tried > 3600:
                 pair()  # raises until Gamma HQ offers pairing: then retried next round
                 tried = time.time()  # after a real request, at most one an hour
+            try:  # nightly at 3 AM, while Alfred runs: rebuild the code maps (local, free)
+                from ultron.server import media_tools
+
+                if time.localtime().tm_hour == 3 and time.time() - media_tools._MAPS["at"] > 20 * 3600:
+                    media_tools._MAPS["at"] = time.time()
+                    media_tools.refresh_maps_soon()
+            except Exception:
+                pass
             if os.environ.get("GAMMA_HQ_TOKEN"):
                 if time.time() - KNOWLEDGE["at"] > 3600:
                     refresh_knowledge()
