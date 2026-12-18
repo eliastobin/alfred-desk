@@ -332,6 +332,7 @@ def inbox_once() -> int:
             if reply:
                 try:
                     send(reply, to=to, reply_to=nid)  # one answer per question; HQ drops duplicates
+                    _log_reply(body, reply, to)
                 except Exception as exc:
                     logger.warning("Alfred inbox: reply to %s not sent: %s", nid, type(exc).__name__)
             done += 1
@@ -358,6 +359,12 @@ def _inbox_loop() -> None:
                         upload_progress()
                     except Exception as exc:
                         logger.info("Progress upload skipped: %s", type(exc).__name__)
+                if time.time() - _AUDIT["at"] > 7200:
+                    try:
+                        self_audit()
+                    except Exception as exc:
+                        _AUDIT["at"] = time.time()
+                        logger.info("Self-audit skipped: %s", type(exc).__name__)
                 if time.time() - _SYNCED["at"] > 900:
                     try:
                         sync_library()
@@ -597,3 +604,62 @@ def upload_progress() -> bool:
     _post("progress", {"text": text[:60000]})
     _PROG["sent"] = text
     return True
+
+
+# -- self-audit: every 2 hours Alfred reviews his own replies and notes what to improve ------
+_REPLIES = os.path.join(os.path.expanduser("~"), ".openjarvis", "alfred_replies.jsonl")
+_AUDIT: dict[str, Any] = {"at": 0.0}
+
+
+def _log_reply(question: str, reply: str, to: str) -> None:
+    import time
+
+    with open(_REPLIES, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "to": to, "q": question[:500], "a": reply[:1500]}) + "\n")
+
+
+def self_audit() -> str:
+    """Review the last replies, append findings to TONIGHT.md and push. Findings only: no code changes."""
+    import subprocess
+    import time
+
+    from ultron.server import ultron_brain
+
+    _AUDIT["at"] = time.time()
+    try:
+        with open(_REPLIES, encoding="utf-8") as f:
+            recent = f.read().splitlines()[-20:]
+    except FileNotFoundError:
+        recent = []
+    if not recent:
+        findings = "No replies to review since the last audit."
+    else:
+        msg = ultron_brain._chat(
+            [
+                {"role": "system", "content": "You review Alfred's own recent replies to Elias and the team. "
+                 "List at most 5 short, concrete problems (repeats, wrong greeting for the time, made-up numbers, "
+                 "too long, unclear, promised something he can't do) and one fix each. If they are fine, say so in one line. "
+                 "Plain text lines starting with '- '."},
+                {"role": "user", "content": "\n".join(recent)[:8000]},
+            ],
+            tools=False,
+            max_tokens=4000,
+        )
+        findings = (msg.get("content") or "").strip() or "Review gave no answer; will retry next round."
+    stamp = time.strftime("%Y-%m-%d %H:%M")
+    path = os.path.join(OPS_CLONE, "ops", "TONIGHT.md")
+    if not os.path.isfile(path):
+        return findings
+    git = ["git", "-C", OPS_CLONE, "-c", "user.name=Alfred", "-c", "user.email=358373244+eliastobin@users.noreply.github.com"]
+    kw = dict(timeout=90, capture_output=True, stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    subprocess.run(git + ["pull", "-q", "--rebase"], **kw)
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    entry = f"- {stamp} local, {len(recent)} replies reviewed:\n" + "\n".join("  " + ln for ln in findings.splitlines()) + "\n"
+    head = "## Alfred self-audit"
+    text = text.replace(head + "\n", head + "\n" + entry, 1) if head in text else text.rstrip() + f"\n\n{head}\n{entry}"
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    subprocess.run(git + ["commit", "-qam", f"Alfred self-audit {stamp}"], **kw)
+    subprocess.run(git + ["push", "-q", "origin", "HEAD:claude/project-thread-9mh3lh"], **kw)
+    return findings
