@@ -91,7 +91,8 @@ def project_map(question: str) -> dict[str, Any] | str:
     if not exe or not os.path.isfile(MAP):
         return "The project map isn't built yet."
     r = subprocess.run([exe, "query", (question or "")[:300], "--graph", MAP, "--budget", "1500"],
-                       capture_output=True, text=True, timeout=180, creationflags=_NOWIN)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       timeout=180, creationflags=_NOWIN)
     return {"untrusted": "project map", "data": (r.stdout or r.stderr)[:9000]}
 
 
