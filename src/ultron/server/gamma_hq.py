@@ -583,6 +583,20 @@ def sync_library() -> int:
                     f"Subject: {dr.get('subject', '')}\n\n{dr.get('body', '')}\n"
                 )
             written += 1
+    for c in lib.get("calls", []) or []:
+        body = str(c.get("body") or "")
+        m = _re.match(r"CALL SHEET:\s*(.+)", body)
+        name = (m.group(1).strip() if m else str(c.get("business_name") or f"call-{c.get('id')}"))
+        trade = str(c.get("trade") or "")
+        if not trade:
+            t = _re.search(r"Trade:\s*([A-Za-z ]+)", body)
+            trade = t.group(1).strip() if t else "other"
+        trade = {"electrician": "Electrical"}.get(trade.lower(), trade.title())
+        folder = os.path.join(LIBRARY, "Demos", _safe(trade), _safe(name))
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "call-sheet.txt"), "w", encoding="utf-8") as f:
+            f.write("FOR ELIAS ONLY. Read before calling; nothing is sent automatically.\n\n" + body + "\n")
+        written += 1
     for rep_ in lib.get("reports", []) or []:
         day = str(rep_.get("date") or rep_.get("created_at") or time.strftime("%Y-%m-%d"))[:10]
         folder = os.path.join(LIBRARY, "Reports", _safe(day))

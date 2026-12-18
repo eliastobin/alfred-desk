@@ -48,7 +48,7 @@ export const WINGS: Wing[] = [
       a('Approval Desk', 'Holds every draft until you tap Approve', /approv/i),
       a('Follow-up', 'Plans polite follow-ups', /follow/i),
       a('Reply Reader', 'Reads replies and sorts them', /repl/i),
-      a('Call Prep', 'One-page brief before every call', /call/i),
+      a('Call Prep', 'One-page brief before every call', /call/i, true),
     ],
   },
   {
