@@ -228,7 +228,7 @@ def inbox_once() -> int:
     """Answer every new note for Alfred. Returns how many were handled."""
     since = _inbox_since()
     data = _get("messages", {"to": "alfred", "since_id": since})
-    notes = data.get("items", data) if isinstance(data, dict) else data
+    notes = (data.get("messages") or data.get("items") or []) if isinstance(data, dict) else data
     done = 0
     for n in notes or []:
         nid = int(n.get("id", 0))
