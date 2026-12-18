@@ -16,9 +16,12 @@ import sys
 import tempfile
 import time
 
+_NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 HOME = os.path.expanduser("~")
 DRAFTS = os.path.join(HOME, "Documents", "GWI-PC-Organization", "Gamma HQ", "Video Drafts")
 LOGO = os.path.join(HOME, ".openjarvis", "gamma-logo-gold.png")
+MUSIC = os.path.join(HOME, ".openjarvis", "walkthrough-music.mp3")  # made locally with ACE-Music (free)
 FONT = "C\\:/Windows/Fonts/seguisb.ttf"  # Segoe UI Semibold (ffmpeg needs the colon escaped)
 SIZES = {"desktop": ({"width": 1920, "height": 1080}, 1), "phone": ({"width": 390, "height": 693}, 1080 / 390)}
 SCROLL_S, FPS, HOLD_S = 18, 30, 1.5
@@ -26,6 +29,23 @@ SCROLL_S, FPS, HOLD_S = 18, 30, 1.5
 
 def _ease(p: float) -> float:
     return 2 * p * p if p < 0.5 else 1 - (-2 * p + 2) ** 2 / 2
+
+
+def _add_music(ff: str, video: str) -> None:
+    """Lay the calm instrumental under the video: low volume, 2 s fade-out. Skipped if no track."""
+    if not os.path.isfile(MUSIC):
+        return
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                video], capture_output=True, text=True, creationflags=_NOWIN).stdout or 0)
+    if dur <= 0:
+        return
+    tmp = video[:-4] + ".music.mp4"
+    af = f"volume=0.35,afade=t=in:d=1,afade=t=out:st={max(0.0, dur - 2):.2f}:d=2"
+    r = subprocess.run([ff, "-loglevel", "error", "-y", "-i", video, "-stream_loop", "-1", "-i", MUSIC,
+                        "-map", "0:v", "-map", "1:a", "-af", af, "-c:v", "copy", "-c:a", "aac", "-b:a", "160k",
+                        "-t", f"{dur:.2f}", tmp], creationflags=_NOWIN)
+    if r.returncode == 0:
+        os.replace(tmp, video)
 
 
 def record(url: str, business: str) -> list[str]:
@@ -67,6 +87,7 @@ def record(url: str, business: str) -> list[str]:
             if proc.wait(timeout=600):
                 raise RuntimeError("ffmpeg failed")
             ctx.close()
+            _add_music(ff, out)
             made.append(out)
         browser.close()
     return made
