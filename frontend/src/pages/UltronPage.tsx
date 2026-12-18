@@ -3,6 +3,7 @@ import type React from 'react';
 import { useNavigate } from 'react-router';
 import { Building2, ChevronDown, Crosshair, Eye, History, Mic, MicOff, Send, Settings2, Square, X } from 'lucide-react';
 import { authHeaders, synthesizeSpeech, transcribeAudio } from '../lib/api';
+import HubSettings from '../components/HubSettings';
 import { checkLink, fetchHistory, hub, isSynced, listenOnce, loadLink, logTurn, onPhone, saveLink, speakNative, stopNative, type PhoneLink } from '../lib/phone';
 import { drawSphere, fire, makeMesh } from '../lib/neuralSphere';
 import { isBargeIn, isPastEcho, tooShortToJudge } from '../lib/echo';
@@ -1831,6 +1832,8 @@ export function UltronPage() {
                 <option value="qwen3.5:2b">Local only (private, slower)</option>
               </select>
             </label>
+
+            <HubSettings />
 
             <label>
               Speech recognition

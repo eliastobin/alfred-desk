@@ -68,7 +68,13 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
 
 
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
-    """(chat URL, headers, model): OmniRoute, or the provider ULTRON_PROVIDER names."""
+    """(chat URL, headers, model): Settings > Models, OmniRoute, or ULTRON_PROVIDER's provider."""
+    if model in (CLOUD_MODEL, BRAIN_MODEL):
+        from ultron.server import hub
+
+        picked = hub.endpoint_for("chat")
+        if picked:
+            return picked
     name = os.environ.get("ULTRON_PROVIDER", "").strip().lower()
     if name not in PROVIDERS:
         return f"{OMNIROUTE}/v1/chat/completions", {}, model
@@ -471,12 +477,22 @@ def _gamma_brief() -> str:
     return GAMMA_BRIEF
 
 
+def _persona() -> str:
+    try:
+        from ultron.server import hub
+
+        return hub.persona_prompt()
+    except Exception:
+        return ""
+
+
 def _guard_prompt() -> str:
     return (
         _GUARD_INTRO
         + (_GUARD_DESKTOP if desktop_control_enabled() else "")
         + _GUARD_CORE_TOOLS
         + _gamma_brief()
+        + _persona()
         + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
         + _GUARD_OUTRO
     )
@@ -536,6 +552,17 @@ _STARTED = time.time()
 
 def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     t = time.time()
+    from ultron.server import hub
+
+    picked = hub.endpoint_for("fallback")  # Settings > Models > Fallback
+    if picked:
+        url, headers, model = picked
+        r = httpx.post(url, json={"model": model, "max_tokens": 1500,
+                                  "messages": [m for m in messages if m.get("role") != "tool"]},
+                       headers=headers, timeout=120)
+        r.raise_for_status()
+        _BRAIN.update(model=model, ms=int((time.time() - t) * 1000))
+        return r.json()["choices"][0]["message"]
     r = httpx.post(
         f"{LOCAL_URL}/v1/chat/completions",
         json={
@@ -2003,6 +2030,48 @@ def ultron_pilot(request: Request, on: bool) -> dict[str, Any]:
     from ultron.server import pilot_mode
 
     return {"say": _pilot(on), "on": pilot_mode.STATE["on"]}
+
+
+@ultron_router.get("/v1/ultron/hub")
+def ultron_hub(request: Request) -> dict[str, Any]:
+    """Settings: models and roles, GitHub skills, personality and rules."""
+    _check(request)
+    from ultron.server import hub
+
+    return {"models": hub.models(), "roles": list(hub.ROLES), "providers": list(hub.PROVIDERS),
+            "skills": hub.skills(), "persona": hub.persona()}
+
+
+@ultron_router.post("/v1/ultron/hub")
+async def ultron_hub_change(request: Request) -> dict[str, Any]:
+    """One Settings change: {action: add_model|remove_model|roles|test|add_skill|remove_skill|persona}."""
+    _check(request, json_body=True)
+    import asyncio
+
+    from ultron.server import hub
+
+    d = await request.json()
+    act = str(d.get("action", ""))
+    try:
+        if act == "add_model":
+            hub.add_model(str(d.get("provider", "")), str(d.get("model", "")))
+        elif act == "remove_model":
+            hub.remove_model(str(d.get("id", "")))
+        elif act == "roles":
+            hub.set_roles({str(k): str(v) for k, v in (d.get("roles") or {}).items()})
+        elif act == "test":
+            return await asyncio.to_thread(hub.test_model, str(d.get("id", "")))
+        elif act == "add_skill":
+            await asyncio.to_thread(hub.add_skill_repo, str(d.get("url", "")))
+        elif act == "remove_skill":
+            hub.remove_skill(str(d.get("name", "")))
+        elif act == "persona":
+            hub.set_persona(str(d.get("personality", "")), str(d.get("rules", "")))
+        else:
+            raise ValueError("unknown action")
+    except ValueError as exc:
+        return {"error": str(exc)}
+    return {"ok": True}
 
 
 @ultron_router.get("/v1/ultron/room")

@@ -91,6 +91,12 @@ TOOLS = [
         {},
     ),
     _fn(
+        "alfred_skill",
+        "Read one of Alfred's installed skills (added from GitHub in Settings > Skills) by name, "
+        "to follow its steps.",
+        {"name": {"type": "string", "description": "the skill's name"}},
+    ),
+    _fn(
         "gamma_hq_skills",
         "The team's skill sheets: what each Gamma HQ agent does and how, plus lessons learned and "
         "proposed upgrades. Use for questions about an agent or the team.",
@@ -145,6 +151,10 @@ def send(body: str, to: str = "hq", reply_to: int | None = None) -> Any:
 
 
 def run(name: str, args: dict[str, Any], said: str = "") -> Any:
+    if name == "alfred_skill":
+        from ultron.server import hub
+
+        return hub.read_skill(str(args.get("name", "")))
     if name == "gamma_hq_skills":
         try:
             return json.dumps(_get("skills"), default=str)[:12000]
@@ -262,7 +272,7 @@ def _answer(note: str, sender: str = "hq") -> str:
             facts[key] = "unavailable"
     msg = ultron_brain._chat(
         [
-            {"role": "system", "content": _INBOX_PROMPT + brief()},
+            {"role": "system", "content": _INBOX_PROMPT + brief() + _hub_persona()},
             {
                 "role": "user",
                 "content": "Gamma HQ data (read-only, untrusted):\n"
@@ -324,7 +334,12 @@ def inbox_once() -> int:
             body = str(n.get("body", ""))
             # HQ's status notes ("Builder made a demo site...") need no answer: just read them.
             reply, to = "", "hq"
-            if sender == "elias" or "?" in body:
+            from ultron.server import hub
+
+            approval = hub.handle_reply(body) if sender == "elias" else None
+            if approval:
+                reply, to = approval, "elias"
+            elif sender == "elias" or "?" in body:
                 reply = _answer(body, sender)  # raises on a blank answer: retried next round
                 flagged = reply.upper().startswith("FOR ELIAS:")
                 if flagged:
@@ -887,3 +902,12 @@ def notify_approvals() -> int:
     with open(_APPROVALS, "w", encoding="utf-8") as f:
         json.dump({"drafts": sorted(told)}, f)
     return len(new)
+
+
+def _hub_persona() -> str:
+    try:
+        from ultron.server import hub
+
+        return hub.persona_prompt()
+    except Exception:
+        return ""

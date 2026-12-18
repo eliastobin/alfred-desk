@@ -224,7 +224,9 @@ def _stream(messages: list[dict[str, Any]]):  # -> Iterator[str]
 
     from ultron.server import ultron_brain as b
 
-    url, headers, model = b._endpoint(b.BRAIN_MODEL)
+    from ultron.server import hub
+
+    url, headers, model = hub.endpoint_for("tools") or b._endpoint(b.BRAIN_MODEL)
     body: dict[str, Any] = {
         "model": model,
         "messages": messages,

@@ -52,7 +52,17 @@ _vision_pick: list[str] = []
 
 
 def _vision_model() -> str:
-    """VISION_MODEL if Ollama has it, else the first installed fallback (checked once)."""
+    """Settings > Models > Screen (a local Ollama model), else VISION_MODEL if Ollama has it,
+    else the first installed fallback (checked once)."""
+    try:
+        from ultron.server import hub
+
+        cfg = hub.models()
+        m = next((x for x in cfg["models"] if x["id"] == cfg["roles"].get("screen")), None)
+        if m and m["provider"] == "ollama":
+            return m["model"]
+    except Exception:
+        pass
     if _vision_pick:
         return _vision_pick[0]
     try:
