@@ -38,7 +38,8 @@ export const WINGS: Wing[] = [
       a('Copywriter', 'Writes the words on every page', /copy/i),
       a('Builder', 'Builds demo sites to the Gamma quality bar', /build/i, true, ['frontend-design', 'design-system', 'scroll-craft']),
       a('Image Maker', 'Finds free photos and makes graphics', /image|photo/i),
-      a('QA', 'Checks every page before anyone sees it', /\bqa\b|critic|quality/i, true, ['ponytail-review']),
+      a('Critic', 'Scores every demo and draft: 75+ passes, under 50 goes to you', /critic/i, true, ['ponytail-review', 'Gamma quality bar']),
+      a('QA', 'Checks every page before anyone sees it', /\bqa\b|quality/i, true),
     ],
   },
   {

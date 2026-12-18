@@ -643,6 +643,27 @@ def progress_text() -> str:
         return "(The shared checklist isn't on this PC.)"
 
 
+def _sync_skills() -> None:
+    """Copy the shared skill library (gamma-hq repo skills/, text only) into Alfred's skills."""
+    import shutil
+    import subprocess
+
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    src = os.path.join(OPS_CLONE, "skills")
+    if not os.path.isdir(src):  # the clone is sparse: add skills/ once
+        subprocess.run(["git", "-C", OPS_CLONE, "sparse-checkout", "add", "skills"], timeout=60,
+                       capture_output=True, stdin=subprocess.DEVNULL, creationflags=flags)
+    if not os.path.isdir(src):
+        return
+    dst_root = os.path.join(os.path.expanduser("~"), ".openjarvis", "skills")
+    for root, _dirs, files in os.walk(src):
+        for f in files:
+            if f.lower().endswith((".md", ".txt")) or f.upper().startswith("LICENSE"):
+                out = os.path.join(dst_root, os.path.relpath(root, src))
+                os.makedirs(out, exist_ok=True)
+                shutil.copyfile(os.path.join(root, f), os.path.join(out, f))
+
+
 def upload_progress() -> bool:
     """git pull the checklist, then POST it to Gamma HQ when it changed."""
     import subprocess
@@ -654,6 +675,8 @@ def upload_progress() -> bool:
             ["git", "-C", OPS_CLONE, "pull", "-q", "--ff-only"], timeout=60, capture_output=True,
             stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
+        refresh_knowledge()  # after every pull, so new docs reach Alfred at once
+        _sync_skills()
     text = progress_text()
     if text == _PROG["sent"] or text.startswith("(The shared"):
         return False
