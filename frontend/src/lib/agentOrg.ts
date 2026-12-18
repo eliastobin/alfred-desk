@@ -20,7 +20,7 @@ const DESK: Record<string, { skills: string[]; model?: string }> = {
   'Pool Refresher': { skills: ['gamma-hq (lead rules)'] },
   'Lead Scorer': { skills: ['gamma-hq (scoring)'], model: 'qwen3:14b' },
   'Contact Finder': { skills: ['gamma-hq (contact rules)'], model: 'qwen3:8b' },
-  'Designer': { skills: ['frontend-design', 'design-system', 'brand'] },
+  'Designer': { skills: ['ui-ux-pro-max', 'frontend-design', 'design-system', 'brand'] },
   'Copywriter': { skills: ['brand', 'gamma-hq (no invented facts)'], model: 'qwen3:14b' },
   'Image Maker': { skills: ['make_image (Z-Image Turbo)', 'free stock rules'], model: 'z_image_turbo (ComfyUI)' },
   'QA': { skills: ['ponytail-review', 'Gamma quality bar'], model: 'gemma4:12b (sees screenshots)' },
@@ -72,7 +72,7 @@ export const WINGS: Wing[] = [
     agents: [
       a('Designer', 'Picks each site’s look and signature idea', /design/i),
       a('Copywriter', 'Writes the words on every page', /copy/i),
-      a('Builder', 'Builds demo sites to the Gamma quality bar', /build/i, true, ['frontend-design', 'design-system', 'scroll-craft']),
+      a('Builder', 'Builds demo sites to the Gamma quality bar', /build/i, true, ['ui-ux-pro-max', 'frontend-design', 'design-system', 'scroll-craft']),
       a('Image Maker', 'Finds free photos and makes graphics', /image|photo/i),
       a('Critic', 'Scores every demo and draft: 75+ passes, under 50 goes to you', /critic/i, true, ['ponytail-review', 'Gamma quality bar']),
       a('QA', 'Checks every page before anyone sees it', /\bqa\b|quality/i, true),
