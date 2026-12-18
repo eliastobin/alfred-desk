@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { authHeaders } from '../lib/api';
 import { hub } from '../lib/phone';
@@ -15,7 +15,8 @@ import { WINGS, placeAgent, type OrgAgent, type Wing } from '../lib/agentOrg';
 
 type Item = { id: number; created_at: string; agent: string; action: string; details?: string };
 type AgentRow = { agent: string; last_at?: string; last_action?: string; last_details?: string; actions_24h?: number };
-type Feed = { live: boolean; why?: string; activity?: { agents: AgentRow[]; items: Item[] }; summary?: Record<string, unknown> };
+type Approval = { agent: string; title: string; detail: string };
+type Feed = { live: boolean; why?: string; activity?: { agents: AgentRow[]; items: Item[] }; summary?: Record<string, unknown>; approvals?: Approval[] };
 type Status = 'working' | 'idle' | 'waiting' | 'soon';
 type Desk = { agent: OrgAgent; wing: Wing | null; rows: AgentRow[]; items: Item[]; status: Status };
 
@@ -57,33 +58,47 @@ function demo(): Feed {
   return { live: false, activity: { agents, items } };
 }
 
-/** Desk, monitor and agent, drawn facing the camera. */
+/** A little robot at its desk with a glowing monitor, drawn facing the camera (navy and gold). */
 function Figure({ status }: { status: Status }) {
+  const on = status !== 'soon';
   return (
     <svg viewBox="0 0 120 130" className="ar-fig" aria-hidden>
-      <ellipse cx="60" cy="122" rx="46" ry="7" fill="var(--ar-c)" opacity=".18" />
-      {status !== 'soon' && (
-        <>
-          <path d="M38 96 Q38 70 60 68 Q82 70 82 96 Z" fill="color-mix(in srgb,var(--ar-c) 55%,#0A192F)" />
-          <g className="ar-head">
-            <circle cx="60" cy="52" r="15" fill="var(--ar-c)" />
-            <circle cx="55" cy="47" r="6" fill="#FFF4C8" opacity=".55" />
-          </g>
-        </>
-      )}
-      <rect x="22" y="92" width="76" height="8" rx="2" fill="#1B3358" stroke="var(--ar-c)" strokeOpacity=".5" />
-      <rect x="28" y="100" width="5" height="20" fill="#13284A" />
-      <rect x="87" y="100" width="5" height="20" fill="#13284A" />
-      <rect className="ar-screen" x="66" y="70" width="30" height="20" rx="2" fill="#0A192F" stroke="var(--ar-c)" />
-      <rect x="79" y="90" width="4" height="3" fill="var(--ar-c)" opacity=".6" />
+      <ellipse cx="60" cy="122" rx="48" ry="7" fill="var(--ar-c)" opacity=".18" />
+      <rect className="ar-screen" x="68" y="58" width="40" height="30" rx="4" fill="#0A192F" stroke="var(--ar-c)" strokeWidth="2" />
+      <rect x="73" y="63" width="16" height="3" rx="1.5" fill="var(--ar-c)" opacity=".55" />
       {status === 'working' &&
         [0, 1, 2].map((i) => (
-          <rect key={i} className="ar-line" x="70" y={74 + i * 5} width={18 - i * 5} height="2" rx="1" fill="var(--ar-c)" style={{ animationDelay: `${i * 0.35}s` }} />
+          <rect key={i} className="ar-line" x="73" y={70 + i * 5} width={26 - i * 7} height="2" rx="1" fill="var(--ar-c)" style={{ animationDelay: `${i * 0.35}s` }} />
         ))}
-      {status === 'waiting' && <text x="60" y="30" textAnchor="middle" fontSize="18" fontWeight="700" fill="#FFB020">!</text>}
+      <rect x="86" y="88" width="4" height="5" fill="var(--ar-c)" opacity=".6" />
+      {on && (
+        <g className="ar-bot">
+          <line x1="44" y1="30" x2="44" y2="38" stroke="var(--ar-c)" strokeWidth="2.5" />
+          <circle className="ar-ant" cx="44" cy="28" r="3.5" fill="var(--ar-c)" />
+          <rect x="27" y="38" width="34" height="28" rx="11" fill="var(--ar-c)" />
+          <rect x="31" y="45" width="26" height="14" rx="7" fill="#0A192F" />
+          <rect className="ar-eye" x="36" y="48.5" width="5" height="7" rx="2.5" fill="#FFF4C8" />
+          <rect className="ar-eye" x="47" y="48.5" width="5" height="7" rx="2.5" fill="#FFF4C8" />
+          <path d="M30 94 Q30 68 44 68 Q58 68 58 94 Z" fill="color-mix(in srgb,var(--ar-c) 80%,#0A192F)" />
+          <path className="ar-arm" d="M54 76 Q64 80 68 90" stroke="color-mix(in srgb,var(--ar-c) 80%,#0A192F)" strokeWidth="6" strokeLinecap="round" fill="none" />
+        </g>
+      )}
+      <rect x="18" y="92" width="94" height="8" rx="3" fill="#1B3358" stroke="var(--ar-c)" strokeOpacity=".5" />
+      <rect x="62" y="89" width="20" height="3" rx="1" fill="#2a4672" />
+      <rect x="24" y="100" width="5" height="20" fill="#13284A" />
+      <rect x="101" y="100" width="5" height="20" fill="#13284A" />
     </svg>
   );
 }
+
+/** Each wing's robot colour (Alfred's Command stays gold). */
+const WING_COLOR: Record<string, string> = {
+  command: '#D4AF37', leadgen: '#4DA3FF', studio: '#A97BFF', sales: '#FF5A5F', clients: '#3DDC97', growth: '#FF9F43',
+};
+
+/** The real pipeline order, for hand-off packets: a step's work flies in from the step before. */
+const FLOW = ['Scout', 'Lead Scorer', 'Contact Finder', 'Researcher', 'Builder', 'QA', 'Critic', 'Outreach Writer'];
+const NEXT_FALLBACK: Record<string, string> = { 'Call Prep': 'Critic', 'Approval Desk': 'Outreach Writer', Alfred: 'Record Keeper' };
 
 /** Where desks sit inside a wing (percent of the tile), by how many there are. */
 const SPOTS: Record<number, [number, number][]> = {
@@ -101,6 +116,10 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
   const [feed, setFeed] = useState<Feed>(demo);
   const [focus, setFocus] = useState<string | null>(null);
   const [card, setCard] = useState<string | null>(null); // agent name
+  const [tray, setTray] = useState(false);
+  const [openOk, setOpenOk] = useState<number | null>(null);
+  const seen = useRef(0);
+  const packetsRef = useRef<HTMLDivElement>(null);
   // The whole office fits the window; a wing zooms in from there.
   const fitNow = () => Math.max(0.45, Math.min(window.innerWidth / 1250, (window.innerHeight - 170) / 600));
   const [fit, setFit] = useState(fitNow);
@@ -118,7 +137,7 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
   }, []);
   useEffect(() => {
     load();
-    const id = setInterval(load, 30000);
+    const id = setInterval(load, 15000);
     return () => clearInterval(id);
   }, [load]);
 
@@ -150,6 +169,63 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
     for (const d of map.values()) d.status = statusOf(d.agent, d.rows);
     return map;
   }, [feed]);
+
+  /** Fly a gold packet from one desk to another (Web Animations, transform/opacity only). */
+  const fly = useCallback((from: string, to: string, faint = false) => {
+    const box = packetsRef.current;
+    const at = (n: string) => document.querySelector(`[data-agent="${window.CSS.escape(n)}"] .ar-fig, [data-agent="${window.CSS.escape(n)}"] .ar-logo`)?.getBoundingClientRect();
+    const a = at(from), b = at(to);
+    if (!box || !a || !b || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = document.createElement('div');
+    el.className = `ar-packet${faint ? ' ar-faint' : ''}`;
+    const c = WING_COLOR[placeAgent(from)?.wing.key ?? 'command'] ?? '#D4AF37';
+    el.style.background = c;
+    el.style.boxShadow = `0 0 10px ${c},0 0 22px ${c}`;
+    box.appendChild(el);
+    const x0 = a.left + a.width / 2, y0 = a.top + a.height / 3, x1 = b.left + b.width / 2, y1 = b.top + b.height / 3;
+    const lift = Math.min(160, Math.hypot(x1 - x0, y1 - y0) / 2.5);
+    el.animate(
+      [
+        { transform: `translate(${x0}px,${y0}px) scale(.4)`, opacity: 0 },
+        { transform: `translate(${(x0 + x1) / 2}px,${(y0 + y1) / 2 - lift}px) scale(1)`, opacity: 1, offset: 0.5 },
+        { transform: `translate(${x1}px,${y1}px) scale(.5)`, opacity: 0 },
+      ],
+      { duration: 1600, easing: 'cubic-bezier(.4,0,.2,1)' },
+    ).onfinish = () => el.remove();
+  }, []);
+
+  // Real hand-offs: each new Gamma HQ event flies in from the step before it in the pipeline.
+  useEffect(() => {
+    const items = feed.activity?.items ?? [];
+    if (!feed.live || !items.length) return;
+    const top = Math.max(...items.map((i) => i.id));
+    if (seen.current) {
+      const fresh = items.filter((i) => i.id > seen.current).sort((p, q) => p.id - q.id).slice(-6);
+      fresh.forEach((i, k) => {
+        const to = placeAgent(i.agent)?.agent.name;
+        if (!to) return;
+        const n = FLOW.indexOf(to);
+        const from = n > 0 ? FLOW[n - 1] : NEXT_FALLBACK[to] ?? 'Alfred';
+        setTimeout(() => fly(from, to), k * 700);
+      });
+    }
+    seen.current = top;
+  }, [feed, fly]);
+
+  // Ambient: a faint packet between two lit desks every few seconds, so the room never looks dead.
+  useEffect(() => {
+    const id = setInterval(() => {
+      const lit = [...document.querySelectorAll<HTMLElement>('.ar-desk.ar-working[data-agent], .ar-desk.ar-idle[data-agent], .ar-chief[data-agent]')].map((e) => e.dataset.agent!);
+      if (lit.length < 2) return;
+      const a = lit[Math.floor(Math.random() * lit.length)];
+      const b = lit.filter((x) => x !== a)[Math.floor(Math.random() * (lit.length - 1))];
+      fly(a, b, true);
+    }, 5000);
+    return () => clearInterval(id);
+  }, [fly]);
+
+  const asks = feed.approvals ?? [];
+  const needsOk = (d: Desk) => d.status === 'waiting' || asks.some((x) => x.agent === d.agent.name);
 
   // New hires (agents logging work without a desk in agentOrg.ts) sit in Command, beside Alfred.
   const wingDesks = (w: Wing): Desk[] => [
@@ -239,7 +315,7 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
             const ds = wingDesks(w);
             const spots = w.key === 'command' ? COMMAND_SPOTS : SPOTS[Math.min(5, Math.max(1, ds.length))];
             return (
-              <div key={w.key} className={`ar-tile ar-w-${wingStatus(w)} ${w.key === 'command' ? 'ar-command' : ''} ${focus === w.key ? 'ar-sel' : ''}`}
+              <div key={w.key} style={{ '--wing': WING_COLOR[w.key] ?? '#D4AF37' } as React.CSSProperties} className={`ar-tile ar-w-${wingStatus(w)} ${w.key === 'command' ? 'ar-command' : ''} ${focus === w.key ? 'ar-sel' : ''}`}
                 onClick={(e) => (e.stopPropagation(), setFocus(w.key))}>
                 <div className="ar-wall ar-wall-back" />
                 <div className="ar-wall ar-wall-left" />
@@ -248,12 +324,13 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
                   const chief = d.agent.name === 'Alfred';
                   const [x, y] = spots[j] ?? [50, 50];
                   return (
-                    <div key={d.agent.name} className={`ar-desk ar-${d.status} ${chief ? 'ar-chief' : ''} ${card === d.agent.name ? 'ar-picked' : ''}`} style={{ left: `${x}%`, top: `${y}%` }}
+                    <div key={d.agent.name} data-agent={d.agent.name} className={`ar-desk ar-${d.status} ${chief ? 'ar-chief' : ''} ${card === d.agent.name ? 'ar-picked' : ''}`} style={{ left: `${x}%`, top: `${y}%` }}
                       role="button" tabIndex={0} aria-label={`${d.agent.name}: ${label(d.status, d)}`}
                       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); setFocus(w.key); setCard(d.agent.name); } }}
                       onClick={(e) => (e.stopPropagation(), setFocus(w.key), setCard(d.agent.name))}>
                       <div className="ar-rug" />
                       <div className="ar-bill">
+                        {needsOk(d) && <span className="ar-ok-pill">⌛ Needs your OK</span>}
                         {chief ? <img className="ar-logo" src="/gamma-mark.png" alt="" /> : <Figure status={d.status} />}
                         <div className="ar-tag">
                           <b>{d.agent.name}</b>
@@ -313,6 +390,57 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
         </aside>
       )}
 
+      {fw && !sel && (
+        <aside className="ar-card ar-wingpanel" aria-label={`${fw.name}: live`}>
+          <button className="ar-x" onClick={() => setFocus(null)} aria-label="Close wing">
+            <X size={18} />
+          </button>
+          <small className={`ar-pill ar-${wingStatus(fw)}`}>{feed.live ? 'live · every 15 s' : 'practice data'}</small>
+          <h2>{fw.name}</h2>
+          <p className="ar-role">{fw.blurb}</p>
+          {wingDesks(fw).map((d) => (
+            <section key={d.agent.name} className={`ar-agentrow ar-${d.status}`}>
+              <button className="ar-agenthead" onClick={() => setCard(d.agent.name)}>
+                <b>{d.agent.name}</b>
+                <span>{label(d.status, d)}{d.rows[0]?.actions_24h != null ? ` · ${d.rows[0].actions_24h} today` : ''}</span>
+              </button>
+              {d.rows[0] && <p className="ar-doing">{d.rows[0].last_action}{d.rows[0].last_details ? `: ${d.rows[0].last_details}` : ''}</p>}
+              {d.items.length > 0 && (
+                <ol className="ar-log ar-mini">
+                  {d.items.slice(0, 5).map((i) => (
+                    <li key={i.id}><span>{ago(i.created_at)}</span>{i.details || i.action}</li>
+                  ))}
+                </ol>
+              )}
+              {d.status === 'soon' && <p className="ar-doing">Coming soon.</p>}
+            </section>
+          ))}
+        </aside>
+      )}
+
+      <div className="ar-packets" ref={packetsRef} aria-hidden />
+
+      <section className={`ar-tray ${tray ? 'ar-tray-open' : ''}`} aria-label="Waiting for your OK">
+        <button className="ar-tray-head" onClick={() => setTray(!tray)} aria-expanded={tray}>
+          YOUR OK <span className="ar-badge">{asks.length}</span>
+          <small>{asks.length ? 'tap to see what’s waiting' : 'nothing waiting'}</small>
+        </button>
+        {tray && (
+          <ul className="ar-tray-list">
+            {asks.map((x, k) => (
+              <li key={k}>
+                <button onClick={() => setOpenOk(openOk === k ? null : k)} aria-expanded={openOk === k}>
+                  <b>{x.title}</b>
+                  <span>{x.agent}{openOk === k ? '' : ` · ${x.detail.slice(0, 60)}${x.detail.length > 60 ? '…' : ''}`}</span>
+                  {openOk === k && <p>{x.detail}</p>}
+                </button>
+              </li>
+            ))}
+            {!asks.length && <li className="ar-tray-empty">All clear, sir.</li>}
+          </ul>
+        )}
+      </section>
+
       <nav className="ar-tour" aria-label="Tour the office">
         <button className={!focus ? 'ar-on' : ''} onClick={() => (setFocus(null), setCard(null))}>Overview</button>
         {[WINGS[0], ...WINGS.slice(1).sort((p, q) => p.slot - q.slot)].map((w) => (
@@ -350,8 +478,8 @@ const CSS = `
 .ar-wall{position:absolute;background:linear-gradient(to top,rgba(212,175,55,.2),rgba(212,175,55,.02));border:1px solid rgba(212,175,55,.32);pointer-events:none}
 .ar-wall-back{left:0;top:0;width:100%;height:40px;transform-origin:top;transform:rotateX(90deg)}
 .ar-wall-left{left:0;top:0;width:40px;height:100%;transform-origin:left;transform:rotateY(-90deg)}
-.ar-plate{position:absolute;left:10px;bottom:8px;font:600 17px/1 "Playfair Display",Georgia,serif;color:rgba(212,175,55,.75);letter-spacing:.04em;pointer-events:none}
-.ar-desk{position:absolute;width:0;height:0;transform-style:preserve-3d;--ar-c:#D4AF37}
+.ar-plate{position:absolute;left:10px;bottom:8px;font:600 17px/1 "Playfair Display",Georgia,serif;color:var(--wing,#D4AF37);opacity:.85;letter-spacing:.04em;pointer-events:none}
+.ar-desk{position:absolute;width:0;height:0;transform-style:preserve-3d;--ar-c:var(--wing,#D4AF37)}
 .ar-rug{position:absolute;left:-46px;top:-46px;width:92px;height:92px;border-radius:50%;background:radial-gradient(circle,color-mix(in srgb,var(--ar-c) 40%,transparent),transparent 70%);opacity:.45}
 .ar-chief .ar-rug{left:-120px;top:-120px;width:240px;height:240px;opacity:.75;animation:ar-rug 4s ease-in-out infinite}
 .ar-bill{position:absolute;left:-60px;top:-150px;width:120px;height:150px;transform-origin:50% 100%;transform:rotateZ(38deg) rotateX(-56deg);
@@ -365,7 +493,7 @@ const CSS = `
 .ar-chief .ar-tag b{font-size:16px}
 .ar-chief .ar-tag span{font-size:10px}
 .ar-picked .ar-tag{box-shadow:0 0 0 2px #D4AF37,0 0 18px rgba(212,175,55,.6)}
-.ar-idle{--ar-c:#B8973A}
+.ar-idle{--ar-c:color-mix(in srgb,var(--wing,#D4AF37) 78%,#0A192F)}
 .ar-idle .ar-fig{opacity:.7}
 .ar-idle .ar-rug{opacity:.18}
 .ar-soon{--ar-c:#3C4C66}
@@ -377,7 +505,7 @@ const CSS = `
 .ar-working .ar-rug{animation:ar-rug 2.4s ease-in-out infinite}
 .ar-working .ar-screen{animation:ar-screen 1.2s ease-in-out infinite}
 .ar-line{animation:ar-type 1.05s steps(4) infinite}
-.ar-waiting{--ar-c:#FFB020}
+.ar-waiting{--ar-c:var(--wing,#D4AF37)}
 .ar-waiting .ar-rug{opacity:.7;animation:ar-rug 1.4s ease-in-out infinite}
 @keyframes ar-bob{50%{transform:translateY(-3px)}}
 @keyframes ar-rug{50%{opacity:.9;transform:scale(1.1)}}
@@ -435,5 +563,44 @@ const CSS = `
 @media (max-width:1100px){.ar-today{display:none}}
 .ar-desk:focus-visible{outline:none}.ar-desk:focus-visible .ar-tag{outline:2px solid #D4AF37;outline-offset:3px}
 @media (max-width:760px){.ar-card{top:auto;height:55%;right:12px;left:12px;width:auto}}
+.ar-floor{background:linear-gradient(rgba(212,175,55,.13) 1px,transparent 1px) 0 0/60px 60px,linear-gradient(90deg,rgba(212,175,55,.13) 1px,transparent 1px) 0 0/60px 60px,#0c1d36}
+.ar-screen{filter:drop-shadow(0 0 5px var(--ar-c))}
+.ar-eye{filter:drop-shadow(0 0 3px #FFF4C8);animation:ar-blink 5s infinite}
+.ar-working .ar-arm{animation:ar-typing .45s ease-in-out infinite alternate;transform-origin:54px 76px}
+.ar-working .ar-bot{animation:ar-bob 1.6s ease-in-out infinite}
+.ar-working .ar-ant,.ar-waiting .ar-ant{animation:ar-ant 1.2s ease-in-out infinite}
+.ar-soon .ar-screen{filter:none}
+@keyframes ar-blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}
+@keyframes ar-typing{to{transform:rotate(9deg)}}
+@keyframes ar-ant{50%{opacity:.35}}
+.ar-ok-pill{margin-bottom:4px;padding:2px 9px;border-radius:999px;border:1.5px solid #D4AF37;background:rgba(10,25,47,.9);color:#F4D77A;
+  font:600 10px/1.5 "Segoe UI",system-ui,sans-serif;white-space:nowrap;box-shadow:0 0 12px rgba(212,175,55,.55);animation:ar-float 2.4s ease-in-out infinite}
+@keyframes ar-float{50%{transform:translateY(-4px)}}
+.ar-packets{position:fixed;inset:0;pointer-events:none;z-index:5}
+.ar-packet{position:absolute;left:-7px;top:-5px;width:14px;height:10px;border-radius:2px;background:#F4D77A;
+  box-shadow:0 0 10px #D4AF37,0 0 22px rgba(212,175,55,.7);will-change:transform,opacity}
+.ar-packet.ar-faint{width:7px;height:7px;border-radius:50%;left:-3px;top:-3px;background:#D4AF37;box-shadow:0 0 8px rgba(212,175,55,.6);opacity:.5}
+.ar-wingpanel .ar-agentrow{margin:10px 0;padding:10px 12px;border-radius:12px;border:1px solid rgba(212,175,55,.18);background:rgba(212,175,55,.04)}
+.ar-wingpanel .ar-agentrow.ar-soon{opacity:.55}
+.ar-agenthead{all:unset;display:flex;justify-content:space-between;gap:10px;width:100%;cursor:pointer}
+.ar-agenthead b{font:600 16px/1.3 "Playfair Display",Georgia,serif;color:#D4AF37}
+.ar-agenthead span{font:10px/1.8 "Cascadia Mono",Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:#9FB0C8;text-align:right}
+.ar-agenthead:focus-visible{outline:2px solid #D4AF37;outline-offset:3px;border-radius:6px}
+.ar-doing{margin:4px 0 6px;font-size:13.5px;color:#F4F1EA}
+.ar-mini{gap:4px;font-size:12.5px}.ar-mini li{padding:4px 8px}
+.ar-tray{position:absolute;z-index:4;left:50%;bottom:66px;transform:translateX(-50%);width:min(560px,calc(100% - 24px));border-radius:14px;
+  border:1px solid rgba(212,175,55,.45);background:rgba(10,25,47,.94);backdrop-filter:blur(10px);box-shadow:0 0 0 1px rgba(212,175,55,.1),0 -8px 40px rgba(0,0,0,.4)}
+.ar-tray-head{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;width:100%;padding:10px 16px;cursor:pointer;
+  font:700 15px/1 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;color:#D4AF37}
+.ar-tray-head small{margin-left:auto;font:400 11px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:0;color:#9FB0C8}
+.ar-tray-head:focus-visible{outline:2px solid #D4AF37;outline-offset:-2px;border-radius:14px}
+.ar-badge{display:grid;place-items:center;min-width:24px;height:24px;padding:0 6px;border-radius:999px;background:#D4AF37;color:#0A192F;font:700 13px/1 "Segoe UI",system-ui,sans-serif;letter-spacing:0}
+.ar-tray-list{list-style:none;margin:0;padding:0 10px 10px;display:grid;gap:6px;max-height:40vh;overflow-y:auto}
+.ar-tray-list button{all:unset;box-sizing:border-box;display:block;width:100%;padding:10px 12px;border-radius:10px;border:1px solid rgba(212,175,55,.22);background:rgba(212,175,55,.05);cursor:pointer}
+.ar-tray-list button:hover,.ar-tray-list button:focus-visible{border-color:#D4AF37}
+.ar-tray-list b{display:block;font:600 15px/1.3 "Playfair Display",Georgia,serif;color:#F4F1EA}
+.ar-tray-list span{font-size:12px;color:#9FB0C8}
+.ar-tray-list p{margin:6px 0 0;font-size:13px;color:#C9D3E2}
+.ar-tray-empty{padding:8px 12px;color:#9FB0C8;font-size:13px}
 @media (prefers-reduced-motion:reduce){.ar,.ar *{animation:none!important;transition:none!important}}
 `;

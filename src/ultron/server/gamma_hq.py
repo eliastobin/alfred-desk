@@ -198,13 +198,60 @@ def run(name: str, args: dict[str, Any], said: str = "") -> Any:
     return {"untrusted": "Gamma HQ lead data (business names and notes come from the web)", "data": data}
 
 
+def _approvals(summ: Any) -> list[dict[str, str]]:
+    """The YOUR OK tray: everything waiting on Elias. Read-only; approving still goes through
+    Telegram / the existing Approve flow."""
+    out: list[dict[str, str]] = []
+    try:
+        n = int(((summ or {}).get("pipeline") or {}).get("drafts_waiting") or 0)
+        if n:
+            out.append({"agent": "Approval Desk", "title": f"{n} outreach draft{'s' if n > 1 else ''} waiting",
+                        "detail": "Read and approve them in Gamma HQ. Nothing is sent without you."})
+    except Exception:
+        pass
+    try:
+        for r in (_get("critic", {"limit": 30}).get("reviews") or []):
+            if str(r.get("verdict")) == "needs_elias":
+                out.append({"agent": "Critic", "title": f"Critic: {r.get('headline') or r.get('ref_id')}",
+                            "detail": f"Score {r.get('score')}. Needs your call before any lead sees it."})
+    except Exception:
+        pass
+    try:
+        import glob
+        import json as _json
+
+        for f in glob.glob(os.path.join(os.path.expanduser("~"), "Documents", "GWI-PC-Organization",
+                                        "Gamma HQ", "Critic", "* - visual critic.json")):
+            r = _json.load(open(f, encoding="utf-8"))
+            if r.get("verdict") == "needs_elias":
+                out.append({"agent": "Critic", "title": f"Visual Critic: {r.get('business')}",
+                            "detail": f"Score {r.get('score')}: {r.get('headline', '')}"})
+    except Exception:
+        pass
+    try:
+        from ultron.server import hub
+
+        for m in hub.models().get("models", []):
+            if not m.get("usable"):
+                out.append({"agent": "Alfred", "title": f"Paid model locked: {m.get('model')}",
+                            "detail": f"Reply 'approve model {m.get('model')}' on Telegram to unlock it."})
+        for sid, p in hub.skills().get("pending", {}).items():
+            out.append({"agent": "Alfred", "title": f"New skill to check: {sid}",
+                        "detail": f"{p.get('summary', '')[:140]} Reply 'approve skill {sid}' or 'skip skill {sid}'."})
+    except Exception:
+        pass
+    return out
+
+
 def room() -> dict[str, Any]:
     """The Agent Room's feed: live activity + summary, or why it isn't live (never raises)."""
     try:
+        summ = _get("summary")
         return {
             "live": True,
             "activity": _get("activity", {"limit": 60}),
-            "summary": _get("summary"),
+            "summary": summ,
+            "approvals": _approvals(summ),
         }
     except httpx.HTTPStatusError as exc:
         why = {503: "Gamma HQ key not set up yet", 401: "Gamma HQ refused the key"}
