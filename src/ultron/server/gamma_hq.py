@@ -306,6 +306,12 @@ def _inbox_loop() -> None:
             if os.environ.get("GAMMA_HQ_TOKEN"):
                 if time.time() - KNOWLEDGE["at"] > 3600:
                     refresh_knowledge()
+                if time.time() - _SYNCED["at"] > 900:
+                    try:
+                        sync_library()
+                    except Exception as exc:
+                        _SYNCED["at"] = time.time()  # try again in 15 min
+                        logger.info("Gamma HQ folder sync skipped: %s", type(exc).__name__)
                 n = inbox_once()
                 if n:
                     logger.info("Alfred inbox: answered %d note(s)", n)
@@ -413,3 +419,66 @@ def brief() -> str:
             "numbers always come from the gamma_hq tools):\n" + KNOWLEDGE["text"] + "\n"
         )
     return GAMMA_BRIEF
+
+
+# -- folder sync: everything Gamma HQ makes, in one tidy folder on Elias's PC --------
+# Documents\GWI-PC-Organization\Gamma HQ\  Leads\  Demos\<Trade>\<Business>\  Reports\  Screenshots\
+# Read-only copies; every 15 minutes. Never deletes anything.
+LIBRARY = os.path.join(os.path.expanduser("~"), "Documents", "GWI-PC-Organization", "Gamma HQ")
+_SYNCED: dict[str, float] = {"at": 0.0}
+
+
+def _safe(name: str) -> str:
+    import re
+
+    return (re.sub(r'[<>:"/\\|?*\x00-\x1f]', "", name).strip(" .") or "Unnamed")[:80]
+
+
+def sync_library() -> int:
+    """Copy leads and demo sites into the Gamma HQ folder. Returns files written."""
+    import csv
+    import time
+
+    for sub in ("Leads", "Demos", "Reports", "Screenshots"):
+        os.makedirs(os.path.join(LIBRARY, sub), exist_ok=True)
+    readme = os.path.join(LIBRARY, "README.txt")
+    if not os.path.exists(readme):
+        with open(readme, "w", encoding="utf-8") as f:
+            f.write(
+                "Gamma HQ, on your PC. Alfred keeps this folder up to date every 15 minutes.\n\n"
+                "Leads\\        a spreadsheet of every lead, one file per day (open in Excel)\n"
+                "Demos\\        one folder per business: the demo site and a link to the live preview\n"
+                "Reports\\      daily reports\n"
+                "Screenshots\\  screenshots of demos and of Alfred\n\n"
+                "These are copies. Nothing here is ever sent to anyone.\n"
+            )
+    written = 0
+    leads = (_get("leads", {"limit": 500}) or {}).get("leads", [])
+    cols = ["id", "created_at", "business_name", "trade", "city", "state", "phone", "email",
+            "website_url", "qualifier_score", "qualifier_notes", "status"]
+    with open(os.path.join(LIBRARY, "Leads", f"leads-{time.strftime('%Y-%m-%d')}.csv"), "w",
+              encoding="utf-8-sig", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=cols, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(leads)
+    written += 1
+    trades = {str(x.get("business_name")): str(x.get("trade") or "other") for x in leads}
+    for d in (_get("summary") or {}).get("latest_demos", []) or []:
+        name, url = str(d.get("business_name") or ""), str(d.get("preview_url") or "")
+        if not name or not url.startswith("https://"):
+            continue
+        folder = os.path.join(LIBRARY, "Demos", _safe(trades.get(name, "other").title()), _safe(name))
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "Open the demo.url"), "w", encoding="utf-8") as f:
+            f.write(f"[InternetShortcut]\nURL={url}\n")
+        try:
+            r = httpx.get(url, timeout=20, follow_redirects=True)
+            if r.status_code == 200 and "html" in r.headers.get("content-type", ""):
+                with open(os.path.join(folder, "site.html"), "w", encoding="utf-8") as f:
+                    f.write(r.text)
+                written += 1
+        except Exception:
+            pass
+        written += 1
+    _SYNCED["at"] = time.time()
+    return written
