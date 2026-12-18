@@ -468,7 +468,7 @@ def _inbox_loop() -> None:
                     pass
                 if time.time() - KNOWLEDGE["at"] > 3600:
                     refresh_knowledge()
-                if time.time() - _PROG["at"] > 1800:
+                if time.time() - _PROG["at"] > 3600:
                     try:
                         upload_progress()
                     except Exception as exc:
@@ -480,7 +480,7 @@ def _inbox_loop() -> None:
                         logger.info("Pilot: %s", ultron_brain._pilot(True))
                 except Exception as exc:
                     logger.info("Pilot keep-on skipped: %s", type(exc).__name__)
-                if time.time() - _APPR["at"] > 900:  # every 15 min
+                if time.time() - _APPR["at"] > 3600:  # hourly (Gamma HQ read cap)
                     _APPR["at"] = time.time()
                     try:
                         notify_approvals()

@@ -13,6 +13,7 @@ import { checkKey, saveKey } from '../lib/license';
 import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { AgentRoom } from '../components/AgentRoom';
+import { OutputsPanel } from '../components/OutputsPanel';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 
@@ -285,7 +286,7 @@ export function UltronPage() {
         .then((j) => { if (!off) setNums(j); })
         .catch(() => { if (!off) setNums(null); });
     load();
-    const t = setInterval(load, 60_000);
+    const t = setInterval(() => { if (!document.hidden) load(); }, 300_000); // Gamma HQ read cap: 5 min, paused when minimized
     return () => { off = true; clearInterval(t); };
   }, []);
   const closeSupport = () => (sessionStorage.setItem('ultron.support', '1'), setSupport(false));
@@ -1629,6 +1630,8 @@ export function UltronPage() {
           </div>
           </div>
         </aside>
+
+        <OutputsPanel folded={!!folded.out} onFold={() => fold('out')} />
 
         {stats?.test && (stats.test.state === 'running' || Date.now() / 1000 - (stats.test.end ?? 0) < 3600) && (
           <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label="Self test">

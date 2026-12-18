@@ -136,9 +136,12 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
       .catch(() => setFeed({ ...demo(), why: 'Alfred’s server isn’t answering' }));
   }, []);
   useEffect(() => {
+    // Gamma HQ's free database has a daily read cap: poll every 2 min, never while minimized.
     load();
-    const id = setInterval(load, 15000);
-    return () => clearInterval(id);
+    const id = setInterval(() => { if (!document.hidden) load(); }, 120_000);
+    const back = () => { if (!document.hidden) load(); };
+    document.addEventListener('visibilitychange', back);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', back); };
   }, [load]);
 
   useEffect(() => {
@@ -395,7 +398,7 @@ export function AgentRoom({ onClose }: { onClose: () => void }) {
           <button className="ar-x" onClick={() => setFocus(null)} aria-label="Close wing">
             <X size={18} />
           </button>
-          <small className={`ar-pill ar-${wingStatus(fw)}`}>{feed.live ? 'live · every 15 s' : 'practice data'}</small>
+          <small className={`ar-pill ar-${wingStatus(fw)}`}>{feed.live ? 'live · every 2 min' : 'practice data'}</small>
           <h2>{fw.name}</h2>
           <p className="ar-role">{fw.blurb}</p>
           {wingDesks(fw).map((d) => (
