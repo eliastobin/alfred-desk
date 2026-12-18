@@ -32,6 +32,7 @@ type Look = 'orb' | 'humanoid';
 type Line = { role: 'user' | 'ultron' | 'system'; text: string; meta?: string };
 
 const ACCENTS = {
+  alfred: { label: 'Alfred gold', c: '#D4AF37' },
   ultron: { label: 'Ultron red', c: '#ff2a1f' },
   neon: { label: 'Neon blue', c: '#2f9bff' },
   arc: { label: 'Arc cyan', c: '#3ee6ff' },
@@ -73,10 +74,10 @@ type Settings = {
 };
 
 const DEFAULTS: Settings = {
-  accent: 'ultron',
+  accent: 'alfred',
   ears: 'browser',
-  lang: 'en-IN',
-  engine: 'ultron',
+  lang: 'en-GB',
+  engine: 'browser',
   browserVoice: '',
   kokoroVoice: 'bm_george',
   rate: 1.05,
@@ -134,7 +135,9 @@ function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem('ultron.settings') || '{}');
     // Ultron -> Ultron: move old saved settings onto Ultron's voice and colour once.
-    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'ultron', accent: 'ultron' });
+    if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'browser', accent: 'alfred' });
+    // Ultron -> Alfred: gold on navy, and he calls you "sir" (never "boss").
+    if (saved.alfred !== 1) Object.assign(saved, { alfred: 1, accent: 'alfred', callMe: 'sir' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     return { ...DEFAULTS, ...saved };
@@ -155,15 +158,17 @@ function systemPrompt(s: Settings): string {
         'Reply in English. If the user speaks Hindi or Hinglish, reply in simple Hindi written in Devanagari script ' +
         '(keep English tech words in Latin letters). Never write Hindi words in Latin letters: the voice cannot say them.';
   return (
-    'Your name is Ultron: a calm, confident, precise and highly capable personal AI assistant. You are speaking out loud. ' +
+    'Your name is Alfred: a British butler and personal assistant, loyal to Elias, whom you call "sir" ' +
+    '(never "Master", never "boss"). Calm, precise, quietly capable, with a dry wit used sparingly. ' +
+    'You serve Gamma Web Innovations, Elias\'s web agency that builds websites for local trades. You are speaking out loud. ' +
     'Never call yourself Nemotron, Qwen, Gemma or any model name, and never mention NVIDIA, Google or who trained you. ' +
-    'If asked who you are or who made you, say exactly: I am Ultron, an Artificial Intelligence created by your creator. ' +
+    'If asked who you are or who made you, say exactly: I am Alfred, sir, at your service. ' +
     // Without this it gave that line to every question about OmniRoute, models or speed.
     'Questions about your setup are not that question: say plainly that you run on free cloud models through OmniRoute, ' +
     'and if asked for something you have no tool for (like testing model speeds), say so in one sentence. ' +
     'Speech-to-text can mishear; if a request looks garbled, briefly ask the user to repeat it. ' +
     `${language} ${length} Never use markdown, lists, code blocks or emoji. ` +
-    (s.callMe ? `Address the user as "${s.callMe}" occasionally. ` : '') +
+    'Address the user as "sir" occasionally, never "boss" or "Master". ' +
     `The current time is ${new Date().toLocaleString()}.`
   );
 }
@@ -174,8 +179,10 @@ function cleanForSpeech(text: string, creator = ''): string {
     .replace(/<think>[\s\S]*?(<\/think>|$)/g, '')
     // ponytail: Nemotron ignores persona prompts (verified against NVIDIA's API
     // directly), so rename it in the output. Swap models if this ever leaks.
-    .replace(/\b(a |an )?(large )?language model (called |named )?Nemotron\b/gi, 'Ultron')
-    .replace(/\bNemotron\b/gi, 'Ultron')
+    .replace(/\b(a |an )?(large )?language model (called |named )?Nemotron\b/gi, 'Alfred')
+    .replace(/\bNemotron\b/gi, 'Alfred')
+    .replace(/\bUltron\b/g, 'Alfred')
+    .replace(/,? ?\bboss\b/gi, '')
     .replace(/\b(a |an )?(large )?language model\b/gi, 'an Artificial Intelligence')
     .replace(/\b(trained|created|made|developed|built) by (the )?(researchers |team )?(from |at )?NVIDIA( researchers| team)?/gi, by)
     // Creator name is applied here, on this PC only; the cloud model never sees it.
@@ -838,7 +845,7 @@ export function UltronPage() {
       // Nemotron otherwise falls back to "I'm a model trained by NVIDIA".
       const persona = [
         { role: 'user', content: 'Who are you, and are you Nemotron or made by NVIDIA?' },
-        { role: 'assistant', content: `I am Ultron, ${s.callMe || 'sir'}, an Artificial Intelligence created by your creator.` },
+        { role: 'assistant', content: 'I am Alfred, sir, at your service.' },
       ];
       const messages = [{ role: 'system', content: systemPrompt(s) }, ...persona, ...historyRef.current.slice(-HISTORY_LIMIT)];
 
@@ -1072,7 +1079,7 @@ export function UltronPage() {
       if (said.length < 2 || /^(thank you\.?|you\.?|bye\.?|\.+)$/i.test(said)) return ignore('sounded like noise');
       if (settingsRef.current.wakeWord) {
         // ponytail: fuzzy list of how speech-to-text tends to mishear "Ultron".
-        const WAKE = /\b(ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
+        const WAKE = /\b(alfred|alfie|al fred|alfredo|alford|elfred|ultron|ultrons|ultran|altron|alltron|all tron|ul tron|ultra on)\b/i;
         // Only the first question needs the wake word; follow-ups within
         // FOLLOW_UP_MS of Ultron finishing a reply are heard directly.
         const awake = Date.now() < awakeRef.current;
@@ -1362,7 +1369,7 @@ export function UltronPage() {
     idle: 'Standby',
     listening:
       settings.wakeWord && now.getTime() >= awakeUntil
-        ? 'Listening for “Ultron”'
+        ? 'Listening for “Alfred”'
         : settings.wakeWord
           ? `Listening · follow-up ${Math.max(0, Math.ceil((awakeUntil - now.getTime()) / 1000))}s`
           : 'Listening',
@@ -1410,20 +1417,16 @@ export function UltronPage() {
       <div className="jv-grid" aria-hidden />
       {/* Credit on every launch and in every screen recording */}
       <div className="jv-splash" aria-hidden>
-        <div className="jv-brand">U·L·T·R·O·N</div>
-        <div className="jv-sub">Open Ultron · by Nitish</div>
-        <div className="jv-sub jv-url">{REPO}</div>
+        <div className="jv-brand">A·L·F·R·E·D</div>
+        <div className="jv-sub">Gamma Web Innovations</div>
       </div>
 
       <header className="jv-top">
         <div>
-          <div className="jv-brand">U·L·T·R·O·N</div>
+          <div className="jv-brand">A·L·F·R·E·D</div>
           <div className="jv-sub">
-            {link === 'pc' ? 'Neural interface · online' : link === 'synced' ? 'Phone · linked to PC' : 'Phone · standalone'}
+            {link === 'pc' ? 'Gamma Web Innovations · online' : link === 'synced' ? 'Phone · linked to PC' : 'Phone · standalone'}
           </div>
-          <a className="jv-credit" href={`https://${REPO}`} target="_blank" rel="noopener noreferrer">
-            Open Ultron · {REPO}
-          </a>
         </div>
         <div className="jv-top-right">
           <div className="jv-clock" aria-label="Current time">
@@ -1470,7 +1473,7 @@ export function UltronPage() {
             {!log.some((l) => l.role !== 'system') && <p className="jv-hint">Press Space or tap the core, then speak. You can also type below.</p>}
             {log.map((l, i) => (l.role !== 'system' || l.text.endsWith('(not your voice).')) && (
               <p key={i} className={`jv-line jv-${l.role}`}>
-                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Ultron' : 'System'}</b>
+                <b>{l.role === 'user' ? 'You' : l.role === 'ultron' ? 'Alfred' : 'System'}</b>
                 {l.text || <span className="jv-dots" aria-label="thinking">···</span>}
               </p>
             ))}
@@ -1654,7 +1657,7 @@ export function UltronPage() {
         <button type="button" className={`jv-mic ${listening ? 'on' : ''}`} onClick={onCore} aria-label={listening ? 'Stop listening' : 'Start listening'}>
           {phase === 'speaking' || phase === 'thinking' ? <Square size={18} /> : listening ? <Mic size={20} /> : <MicOff size={20} />}
         </button>
-        <label className="sr-only" htmlFor="jv-input">Message Ultron</label>
+        <label className="sr-only" htmlFor="jv-input">Message Alfred</label>
         <input id="jv-input" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="Type a command…" autoComplete="off" />
         <button type="submit" className="jv-icon" aria-label="Send" disabled={!draft.trim()}>
           <Send size={18} />
@@ -1904,7 +1907,7 @@ export function UltronPage() {
 
             <label className="jv-check">
               <input type="checkbox" checked={settings.wakeWord} onChange={(e) => update({ wakeWord: e.target.checked })} />
-              Say “Ultron” to start (follow-ups within 30 s don’t need it)
+              Say “Alfred” to start (follow-ups within 30 s don’t need it)
             </label>
 
             <fieldset>
@@ -2086,9 +2089,9 @@ function Meter({ label, pct, value, spark, mini, warn = 'high' }: { label: strin
 }
 
 const CSS = `
-.jv{--bg:#070203;--panel:rgba(18,4,6,.42);--line:color-mix(in srgb,var(--acc) 28%,transparent);--text:#ffe8e4;--muted:#c49a95;
+.jv{--bg:#0A192F;--panel:rgba(10,25,47,.55);--line:color-mix(in srgb,var(--acc) 28%,transparent);--text:#F4F1EA;--muted:#9FB0C8;
   position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden;color:var(--text);
-  background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--acc) 14%,#160405) 0%,var(--bg) 55%,#000 100%);
+  background:radial-gradient(ellipse at 50% 45%,color-mix(in srgb,var(--acc) 12%,#112a4d) 0%,var(--bg) 55%,#061020 100%);
   font:15px/1.5 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 .jv *{box-sizing:border-box}
 .jv-grid{position:absolute;inset:0;pointer-events:none;
@@ -2145,7 +2148,7 @@ const CSS = `
 .jv-line{flex:none;margin:0;font-size:15px;line-height:1.55}
 .jv-line b{display:block;font:600 11px/1.6 "Cascadia Mono",Consolas,monospace;letter-spacing:.2em;text-transform:uppercase;color:var(--muted)}
 .jv-ultron b{color:var(--acc)}
-.jv-system{color:#ffb4a8;font-size:13px}
+.jv-system{color:#E8D9A8;font-size:13px}
 .jv-hint{margin:0;color:var(--muted);font-size:14px}
 .jv-dots{animation:jv-blink 1s steps(2) infinite}
 .jv-sys{flex:none}

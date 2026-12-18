@@ -70,12 +70,12 @@ _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|ruko|bas|chup)\b\W*$", re.I
 )
 # ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
-_ULTRON = r"(ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
+_ULTRON = r"(alfred|alfie|al fred|alfredo|alford|elfred|ultron|ultrons|iron ?tron|iron throne|ultran|ultrin|altron|alltron|all tron|ul tron|ultra on|ultraon|old ron|ultrón)"
 _WAKE_PREFIX = re.compile(r"^\W*(hey|hi|he|okay|ok)?\W*" + _ULTRON + r"\b\W*", re.I)
 _WAKE_ANY = re.compile(
     r"\b" + _ULTRON + r"\b", re.I
 )  # detection: "Ultron" anywhere in the burst
-_STT_HINTS = "Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
+_STT_HINTS = "Alfred, Ultron, bug bounty, recon, scope, findings, Telegram, Gmail, calendar, reminder, YouTube, Chrome."
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
 )
@@ -145,10 +145,8 @@ def _is_ultron(port: int) -> bool:
 
 def _is_hud(port: int) -> bool:
     try:
-        return (
-            "<title>Ultron</title>"
-            in httpx.get(f"http://localhost:{port}/", timeout=2).text
-        )
+        page = httpx.get(f"http://localhost:{port}/", timeout=2).text
+        return "<title>Alfred</title>" in page or "<title>Ultron</title>" in page
     except httpx.HTTPError:
         return False
 
@@ -458,8 +456,9 @@ def _persona(text: str) -> str:
 
 class Brain:
     SYSTEM = (
-        "You are Ultron, the user's personal AI assistant, created by your creator. Address the user as 'sir'. "
-        "Your manner is calm, confident, precise and a little dramatic, but always loyal and helpful to the user. "
+        "You are Alfred, a British butler and personal assistant, loyal to Elias. Call him 'sir' "
+        "(never 'Master', never 'boss'). Calm, precise, with a dry wit used sparingly. You serve "
+        "Gamma Web Innovations, his web agency building websites for local trades. "
         "You are speaking out loud: answer in one to three short sentences, no lists or markdown."
     )
 
@@ -474,7 +473,7 @@ class Brain:
             {"role": "user", "content": "Who are you, and are you made by NVIDIA?"},
             {
                 "role": "assistant",
-                "content": "I am Ultron, sir, an Artificial Intelligence created by your creator.",
+                "content": "I am Alfred, sir, at your service.",
             },
             *self.history[-12:],
         ]
@@ -575,7 +574,7 @@ class Ears:
             audio,
             language="en",
             beam_size=1,
-            hotwords="Ultron",
+            hotwords="Alfred Ultron",
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
@@ -773,7 +772,7 @@ def _hud_window() -> int:
         title, cls = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(64)
         user32.GetWindowTextW(hwnd, title, 64)
         user32.GetClassNameW(hwnd, cls, 64)
-        if title.value == "Ultron" and cls.value == "Chrome_WidgetWin_1":
+        if title.value in ("Alfred", "Ultron") and cls.value == "Chrome_WidgetWin_1":
             found.append(hwnd)
         return True
 
@@ -924,10 +923,10 @@ class Widget:
         font = ("Segoe UI", max(10, round(self.SIZE * 0.16)), "bold")
         ty = self.SIZE + self.LABEL_H // 2
         self.canvas.create_text(
-            self.SIZE // 2 + 1, ty + 1, text="ULTRON", fill="#1a0202", font=font
+            self.SIZE // 2 + 1, ty + 1, text="ALFRED", fill="#0A192F", font=font
         )
         self.canvas.create_text(
-            self.SIZE // 2, ty, text="ULTRON", fill="#ff3b2e", font=font
+            self.SIZE // 2, ty, text="ALFRED", fill="#D4AF37", font=font
         )
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
@@ -1076,24 +1075,24 @@ class Widget:
 
 class UltronApp:
     COLORS = {
-        "idle": (255, 40, 30),
-        "follow": (255, 90, 40),
-        "hearing": (255, 70, 50),
-        "thinking": (255, 150, 30),
-        "speaking": (255, 30, 20),
+        "idle": (212, 175, 55),
+        "follow": (230, 196, 90),
+        "hearing": (240, 208, 110),
+        "thinking": (255, 222, 140),
+        "speaking": (212, 175, 55),
         "paused": (110, 110, 110),
         "error": (180, 0, 200),
         "starting": (110, 110, 110),
     }
     TIPS = {
-        "idle": 'Ultron: say "Ultron"',
-        "follow": "Ultron: listening for your follow-up",
-        "hearing": "Ultron: hearing you",
-        "thinking": "Ultron: thinking",
-        "speaking": "Ultron: speaking",
-        "paused": "Ultron: microphone off",
-        "error": "Ultron: microphone problem (see desktop.log)",
-        "starting": "Ultron: starting up",
+        "idle": 'Alfred: say "Alfred"',
+        "follow": "Alfred: listening for your follow-up",
+        "hearing": "Alfred: hearing you",
+        "thinking": "Alfred: thinking",
+        "speaking": "Alfred: speaking",
+        "paused": "Alfred: microphone off",
+        "error": "Alfred: microphone problem (see desktop.log)",
+        "starting": "Alfred: starting up",
     }
 
     def __init__(self):
@@ -1152,7 +1151,7 @@ class UltronApp:
                     ):  # don't read out stale reminders
                         self.mouth.say(_persona(ev["text"]))
                         if self.icon is not None:
-                            self.icon.notify(ev["text"][:250], "Ultron")
+                            self.icon.notify(ev["text"][:250], "Alfred")
             except Exception:
                 pass
             # the float and Pilot's pill follow quickly
@@ -1216,7 +1215,7 @@ class UltronApp:
                 checked=lambda _i: self.s.get("widget", True),
             ),
             Item(
-                'Listening ("Ultron")',
+                'Listening ("Alfred")',
                 self._toggle("listening"),
                 checked=lambda _i: self.s["listening"],
             ),
@@ -1238,12 +1237,12 @@ class UltronApp:
             ),
             pystray.Menu.SEPARATOR,
             Item(
-                "Support Ultron",
+                "Support Open Ultron (the project Alfred is built on)",
                 lambda *_: webbrowser.open(
                     "https://github.com/codeWithNitish01/OpenUltron#support-ultron"
                 ),
             ),
-            Item("Quit Ultron", self.quit),
+            Item("Quit Alfred", self.quit),
         )
 
     def toggle_widget(self) -> None:
@@ -1263,7 +1262,7 @@ class UltronApp:
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
-        self.mouth.say("Ultron online.")
+        self.mouth.say("At your service, sir.")
 
     def run(self) -> None:
         import pystray
@@ -1271,7 +1270,7 @@ class UltronApp:
         self.icon = pystray.Icon(
             "ultron",
             self._image(self.COLORS["starting"]),
-            "Ultron: starting up",
+            "Alfred: starting up",
             self.menu(),
         )
         threading.Thread(target=self._boot, daemon=True, name="ultron-boot").start()
