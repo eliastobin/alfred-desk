@@ -39,9 +39,10 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name in cloud-keys.env)
 LOCAL = ("ollama", "comfyui", "lmstudio", "hermes")  # run on this PC: free
 BIG_GB = 11  # over this a 12 GB GPU offloads to CPU: works, but slow
 
-# Backup order when the cloud brain drops: the first installed model wins. Every
-# installed model counts alike (nothing is skipped). Local models are re-scanned
-# this often so newly pulled ones appear without clicking Import.
+# Backup order when the cloud brain drops: the first installed model wins.
+# Uncensored/abliterated models are listed but never auto-picked as the brain.
+# Local models are re-scanned this often so newly pulled ones appear without
+# clicking Import.
 FALLBACK_PREFERENCE = ("ollama:qwen3:14b", "ollama:gemma4:12b", "ollama:qwen3:8b")
 AUTO_IMPORT_MINUTES = 10
 
@@ -179,16 +180,19 @@ def import_local() -> dict[str, Any]:
     return {"found": len(found), "new": new, "big": [f["model"] for f in found if f["big"]]}
 
 
+_UNCENSORED = re.compile(r"abliterated|uncensored", re.I)
+
+
 def _pick_fallback(cfg: dict[str, Any]) -> str | None:
-    """First installed local chat model to keep as the safety net. Every installed
-    model counts alike (nothing is skipped): preferred order first, then whatever
-    else is installed and usable."""
+    """First installed local chat model to keep as the safety net. Uncensored and
+    abliterated models are listed like any other but are never picked automatically
+    as Alfred's brain; Elias can still choose one himself in Settings."""
     ids = {m["id"] for m in cfg["models"]}
     for mid in FALLBACK_PREFERENCE:
-        if mid in ids:
+        if mid in ids and not _UNCENSORED.search(mid):
             return mid
     for m in cfg["models"]:
-        if m["provider"] == "ollama" and m["usable"]:
+        if m["provider"] == "ollama" and m["usable"] and not _UNCENSORED.search(m["model"]):
             return m["id"]
     return None
 
