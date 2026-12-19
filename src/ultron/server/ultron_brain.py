@@ -2141,6 +2141,8 @@ async def ultron_hub_change(request: Request) -> dict[str, Any]:
             hub.add_model(str(d.get("provider", "")), str(d.get("model", "")))
         elif act == "remove_model":
             hub.remove_model(str(d.get("id", "")))
+        elif act == "import_local":
+            return await asyncio.to_thread(hub.import_local)
         elif act == "roles":
             hub.set_roles({str(k): str(v) for k, v in (d.get("roles") or {}).items()})
         elif act == "test":

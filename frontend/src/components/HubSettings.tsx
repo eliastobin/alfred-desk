@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { authHeaders } from '../lib/api';
 
-type Model = { id: string; provider: string; model: string; free: boolean; usable: boolean };
+type Model = { id: string; provider: string; model: string; free: boolean; usable: boolean; gb?: number; big?: boolean; label?: string };
+
+const PROVIDER_LABEL: Record<string, string> = {
+  ollama: 'Ollama (this PC)',
+  comfyui: 'ComfyUI (images/video, this PC)',
+  lmstudio: 'LM Studio (this PC)',
+  hermes: 'Hermes / Magnitude (this PC)',
+  nvidia: 'NVIDIA',
+  openrouter: 'OpenRouter',
+};
 type Hub = {
   models: { models: Model[]; roles: Record<string, string> };
   roles: string[];
@@ -55,6 +64,8 @@ export default function HubSettings() {
       const d = await r.json();
       if (d.error) setNote(d.error);
       else if (body.action === 'test') setNote(d.ok ? `Works: answered in ${d.ms} ms` : `Didn't work: ${d.error}`);
+      else if (body.action === 'import_local')
+        setNote(`Found ${d.found} local models, ${d.new} new.${d.big.length ? ` ${d.big.length} may be slow on a 12 GB GPU.` : ''} Nothing is loaded until you pick one.`);
       else if (done) setNote(done);
       await load();
     } catch {
@@ -76,7 +87,8 @@ export default function HubSettings() {
           {models.map((m) => (
             <li key={m.id}>
               <span>
-                <b>{m.model}</b> <em>{m.provider}</em>{' '}
+                <b>{m.label || m.model}</b> <em>{m.provider}</em>{m.gb ? ` · ${m.gb} GB` : ''}{' '}
+                {m.big && <span className="hub-tag locked">may be slow on 12GB GPU (CPU offload)</span>}{' '}
                 <span className={`hub-tag ${m.free ? 'free' : m.usable ? '' : 'locked'}`}>
                   {m.free ? 'free' : m.usable ? 'paid · approved' : 'locked · needs Elias’s Approve on Telegram'}
                 </span>
@@ -95,7 +107,7 @@ export default function HubSettings() {
           <select value={provider} onChange={(e) => setProvider(e.target.value)} aria-label="Provider">
             {hub.providers.map((p) => (
               <option key={p} value={p}>
-                {p === 'ollama' ? 'Ollama (this PC)' : p === 'comfyui' ? 'ComfyUI (images/video, this PC)' : p === 'nvidia' ? 'NVIDIA' : 'OpenRouter'}
+                {PROVIDER_LABEL[p] ?? p}
               </option>
             ))}
           </select>
@@ -105,6 +117,9 @@ export default function HubSettings() {
             onClick={() => void send({ action: 'add_model', provider, model: modelId }, 'Added.').then(() => setModelId(''))}
           >
             Add
+          </button>
+          <button disabled={busy} onClick={() => void send({ action: 'import_local' })} title="Ollama, LM Studio, Hermes and .gguf files on this PC. Loads nothing.">
+            Import all local models
           </button>
         </div>
         {hub.roles.map((role) => (
@@ -119,7 +134,7 @@ export default function HubSettings() {
                 .filter((m) => m.usable && (role === 'video' ? m.provider === 'comfyui' : m.provider !== 'comfyui' && (role !== 'screen' || m.provider === 'ollama')))
                 .map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.model} ({m.provider})
+                    {m.label || m.model} ({m.provider}{m.gb ? `, ${m.gb} GB` : ''}{m.big ? ', slow' : ''})
                   </option>
                 ))}
             </select>

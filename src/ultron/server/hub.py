@@ -32,7 +32,12 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name in cloud-keys.env)
     "nvidia": ("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
     "ollama": (os.environ.get("OLLAMA_HOST", "http://localhost:11434").rstrip("/") + "/v1", ""),
     "comfyui": ("", ""),  # image/video models in ComfyUI on this PC (not chat)
+    "lmstudio": ("http://localhost:1234/v1", ""),  # LM Studio's local server
+    # Hermes Agent's brain: the Magnitude app on this PC (llama.cpp, OpenAI-compatible, no key)
+    "hermes": (os.environ.get("MAGNITUDE_URL", "http://127.0.0.1:10100").rstrip("/") + "/inference/v1", ""),
 }
+LOCAL = ("ollama", "comfyui", "lmstudio", "hermes")  # run on this PC: free
+BIG_GB = 11  # over this a 12 GB GPU offloads to CPU: works, but slow
 
 
 def _read(path: str, default: Any) -> Any:
@@ -54,7 +59,7 @@ def _write(path: str, data: Any) -> None:
 # -- models ---------------------------------------------------------------------------------
 def is_free(provider: str, model: str) -> bool:
     """Ollama runs on this PC; NVIDIA's API is free-tier; OpenRouter marks free models ':free'."""
-    return provider in ("ollama", "nvidia", "comfyui") or model.endswith(":free")
+    return provider in (*LOCAL, "nvidia") or model.endswith(":free")
 
 
 def models() -> dict[str, Any]:
@@ -82,6 +87,90 @@ def add_model(provider: str, model: str) -> dict[str, Any]:
                 f"locked. Reply 'approve model {model}' to unlock it, or ignore to keep it off."
             )
     return models()
+
+
+def _get(url: str) -> Any:
+    import httpx
+
+    try:
+        r = httpx.get(url, timeout=4)
+        r.raise_for_status()
+        return r.json()
+    except Exception:
+        return {}
+
+
+_SKIP = re.compile(r"mmproj|ngram|dflash|embed|-0000[2-9]-of-", re.I)  # helper files, not chat models
+
+
+def _gguf_files() -> list[str]:
+    """.gguf files in the usual folders (a few levels deep, skipping code folders)."""
+    home = os.path.expanduser("~")
+    roots = [os.path.join(home, p) for p in (".lmstudio", ".cache/huggingface", ".magnitude/models",
+                                              "Downloads", "Documents/Dev")]
+    out = []
+    for root in roots:
+        base = root.count(os.sep)
+        for d, dirs, files in os.walk(root):
+            dirs[:] = [x for x in dirs if x not in ("node_modules", ".git", ".venv", "dist", "blobs")]
+            if d.count(os.sep) - base >= 7:
+                dirs[:] = []
+            out += [os.path.join(d, f) for f in files if f.lower().endswith(".gguf") and not _SKIP.search(f)]
+    return out
+
+
+def _gb(path: str) -> float:
+    """Size of a .gguf, adding up every part of a split model."""
+    m = re.search(r"-00001-of-(\d+)\.gguf$", path)
+    parts = [path] if not m else [path.replace("-00001-of-", f"-{i:05d}-of-") for i in range(1, int(m[1]) + 1)]
+    return round(sum(os.path.getsize(p) for p in parts if os.path.exists(p)) / 1e9, 1)
+
+
+def scan_local() -> list[dict[str, Any]]:
+    """Every model on this PC: Ollama, LM Studio, Hermes (Magnitude) and loose .gguf files."""
+    found: list[dict[str, Any]] = []
+    files = {os.path.basename(p).lower(): p for p in _gguf_files()}
+    for m in _get(PROVIDERS["ollama"][0][:-3] + "/api/tags").get("models", []):
+        found.append({"provider": "ollama", "model": m["name"], "gb": round(m.get("size", 0) / 1e9, 1)})
+    for m in _get(PROVIDERS["lmstudio"][0] + "/models").get("data", []):
+        hit = next((p for n, p in files.items() if m["id"].split("/")[-1].lower() in n), "")
+        found.append({"provider": "lmstudio", "model": m["id"], "gb": _gb(hit) if hit else 0})
+    for m in _get(PROVIDERS["hermes"][0] + "/models").get("data", []):
+        if m.get("owned_by") == "ollama":  # Magnitude re-serving an Ollama model: already listed
+            continue
+        hit = files.get(m["id"].split("/")[-1].lower(), "")
+        found.append({"provider": "hermes", "model": m["id"], "name": m.get("name", ""), "gb": _gb(hit) if hit else 0})
+    served = " ".join(f["model"].lower() for f in found)
+    lms = os.path.join(os.path.expanduser("~"), ".lmstudio", "models")
+    for name, path in files.items():
+        if ".magnitude" in path or os.path.splitext(name)[0] in served:
+            continue
+        # LM Studio can serve its own folder once its server is on; elsewhere it's a file only
+        found.append({"provider": "lmstudio", "model": os.path.splitext(name)[0], "gb": _gb(path),
+                      "file": path, "offline": not path.startswith(lms)})
+    for f in found:
+        f["big"] = f["gb"] > BIG_GB
+    return found
+
+
+def import_local() -> dict[str, Any]:
+    """Register every local model (loads nothing). Returns how many were new."""
+    cfg = models()
+    have = {m["id"] for m in cfg["models"]}
+    found = scan_local()
+    new = 0
+    for f in found:
+        mid = f"{f['provider']}:{f['model']}"
+        entry = {"id": mid, "provider": f["provider"], "model": f["model"], "approved": False,
+                 "gb": f["gb"], "big": f["big"], "label": f.get("name", ""), "file": f.get("file", "")}
+        if mid in have:
+            next(m for m in cfg["models"] if m["id"] == mid).update(gb=f["gb"], big=f["big"])
+            continue
+        cfg["models"].append(entry)
+        have.add(mid)
+        new += 1
+    _write(MODELS, cfg)
+    return {"found": len(found), "new": new, "big": [f["model"] for f in found if f["big"]]}
 
 
 def remove_model(mid: str) -> dict[str, Any]:
@@ -153,7 +242,7 @@ def test_model(mid: str) -> dict[str, Any]:
             f"{base}/chat/completions",
             json={"model": m["model"], "messages": [{"role": "user", "content": "Say OK."}], "max_tokens": 200},
             headers={"Authorization": f"Bearer {_key(key_name)}"},
-            timeout=60,
+            timeout=240 if m.get("big") else 60,  # big models take minutes to load
         )
         r.raise_for_status()
         return {"ok": True, "ms": int((time.time() - t) * 1000)}
