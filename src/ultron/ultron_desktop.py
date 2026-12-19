@@ -1314,6 +1314,9 @@ class UltronApp:
     def _boot(self) -> None:
         self.set_state("starting")
         ensure_services()
+        from ultron.server import hub
+
+        hub.start_auto_import()  # import every local model + keep the fallback net, in the background
         # Online as soon as the brain answers; the voice models keep loading in the background.
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()

@@ -39,6 +39,12 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name in cloud-keys.env)
 LOCAL = ("ollama", "comfyui", "lmstudio", "hermes")  # run on this PC: free
 BIG_GB = 11  # over this a 12 GB GPU offloads to CPU: works, but slow
 
+# Backup order when the cloud brain drops: the first installed model wins. Every
+# installed model counts alike (nothing is skipped). Local models are re-scanned
+# this often so newly pulled ones appear without clicking Import.
+FALLBACK_PREFERENCE = ("ollama:qwen3:14b", "ollama:gemma4:12b", "ollama:qwen3:8b")
+AUTO_IMPORT_MINUTES = 10
+
 
 def _read(path: str, default: Any) -> Any:
     try:
@@ -171,6 +177,70 @@ def import_local() -> dict[str, Any]:
         new += 1
     _write(MODELS, cfg)
     return {"found": len(found), "new": new, "big": [f["model"] for f in found if f["big"]]}
+
+
+def _pick_fallback(cfg: dict[str, Any]) -> str | None:
+    """First installed local chat model to keep as the safety net. Every installed
+    model counts alike (nothing is skipped): preferred order first, then whatever
+    else is installed and usable."""
+    ids = {m["id"] for m in cfg["models"]}
+    for mid in FALLBACK_PREFERENCE:
+        if mid in ids:
+            return mid
+    for m in cfg["models"]:
+        if m["provider"] == "ollama" and m["usable"]:
+            return m["id"]
+    return None
+
+
+def ensure_fallback() -> str | None:
+    """Keep a working safety net: set the fallback role when it is unset or its
+    model is gone. Elias's own pick is left alone. Returns the model set, or None."""
+    cfg = models()
+    cur = cfg["roles"].get("fallback", "")
+    if cur and any(m["id"] == cur for m in cfg["models"]):
+        return None  # his pick still stands
+    pick = _pick_fallback(cfg)
+    if pick and pick != cur:
+        cfg["roles"]["fallback"] = pick
+        _write(MODELS, cfg)
+        logger.info("Fallback safety net set to %s", pick)
+        return pick
+    return None
+
+
+def _auto_import_once() -> None:
+    """Import every local model and keep the fallback net fresh. Never raises."""
+    try:
+        res = import_local()
+        logger.info("Auto-import: %s local models, %s new", res["found"], res["new"])
+    except Exception as exc:
+        logger.info("Auto-import skipped: %s", type(exc).__name__)
+    try:
+        ensure_fallback()
+    except Exception as exc:
+        logger.info("Fallback check skipped: %s", type(exc).__name__)
+
+
+_AUTO_STARTED = False
+
+
+def start_auto_import() -> None:
+    """Background thread: import now, then every AUTO_IMPORT_MINUTES. Lives in the
+    desktop process; the server re-reads models.json on each request, so the
+    imported models and the fallback pick apply without a restart."""
+    global _AUTO_STARTED
+    if _AUTO_STARTED:
+        return
+    _AUTO_STARTED = True
+    import threading
+
+    def loop() -> None:
+        while True:
+            _auto_import_once()
+            time.sleep(AUTO_IMPORT_MINUTES * 60)
+
+    threading.Thread(target=loop, daemon=True, name="hub-auto-import").start()
 
 
 def remove_model(mid: str) -> dict[str, Any]:
