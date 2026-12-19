@@ -287,7 +287,7 @@ export function UltronPage() {
           
           // Load saved model from localStorage or from chat role
           const savedModel = localStorage.getItem('ultron.selectedModel');
-          const chatModel = d.models?.find(m => m.id === d.roles.chat)?.model;
+          const chatModel = d.models?.find((m: Model) => m.id === d.roles.chat)?.model;
           setCurrentModel(savedModel || chatModel || '');
         }
       } catch {
