@@ -14,6 +14,8 @@ import { NeuralOrb } from '../lib/neuralOrb';
 import { UltronTour, VOICE } from '../components/UltronTour';
 import { AgentRoom } from '../components/AgentRoom';
 import { OutputsPanel } from '../components/OutputsPanel';
+import ModelSwitch, { type Model } from '../components/ModelSwitch';
+import { JobBar, jobActive, jobLine, useJob } from '../components/JobBar';
 import { IN_APP, VisionMode, visionFrame } from '../components/VisionMode';
 import { OrbParams, demoFrame, resolveOrbState, splitStatusFrames, type Effort, type OrbEvent, type OrbState } from '../lib/orbStates';
 
@@ -143,6 +145,8 @@ function loadSettings(): Settings {
     if (saved.ultron !== 2) Object.assign(saved, { ultron: 2, engine: 'browser', accent: 'alfred' });
     // Ultron -> Alfred: gold on navy, and he calls you "sir" (never "boss").
     if ((saved.alfred ?? 0) < 2) Object.assign(saved, { alfred: 2, accent: 'alfred', callMe: 'sir', engine: 'browser', browserVoice: '', lang: 'en-GB' });
+    // Dec 18: the saved colour had drifted to blue; put Alfred gold back once.
+    if ((saved.alfred ?? 0) < 3) Object.assign(saved, { alfred: 3, accent: 'alfred' });
     // An older build saved the humanoid as an orb style; it is a separate look now.
     if (saved.orb !== 'neural' && saved.orb !== 'classic') delete saved.orb;
     return { ...DEFAULTS, ...saved };
@@ -267,6 +271,38 @@ export function UltronPage() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [showSettings, setShowSettings] = useState(false);
+  // Model switcher state - persists across restarts
+  const [models, setModels] = useState<Array<Model>>([]);
+  const [currentModel, setCurrentModel] = useState('');
+  const [showModelSwitch, setShowModelSwitch] = useState(false);
+
+  // Load models from the server
+  useEffect(() => {
+    const loadModels = async () => {
+      try {
+        const r = await fetch('/v1/ultron/hub', { headers: authHeaders() });
+        if (r.ok) {
+          const d = await r.json();
+          setModels(d.models || []);
+          
+          // Load saved model from localStorage or from chat role
+          const savedModel = localStorage.getItem('ultron.selectedModel');
+          const chatModel = d.models?.find(m => m.id === d.roles.chat)?.model;
+          setCurrentModel(savedModel || chatModel || '');
+        }
+      } catch {
+        // Silently fail
+      }
+    };
+    loadModels();
+  }, []);
+
+  // Save model selection to localStorage so it survives restarts
+  useEffect(() => {
+    if (currentModel) {
+      localStorage.setItem('ultron.selectedModel', currentModel);
+    }
+  }, [currentModel]);
   // First run: the setup tour (step VOICE records the owner's voice). null = closed.
   const [tour, setTour] = useState<number | null>(() =>
     // The tour is about the PC (and records your voice in the browser): not on the phone.
@@ -443,6 +479,7 @@ export function UltronPage() {
   }, []);
 
   const [now, setNow] = useState(() => new Date());
+  const job = useJob(); // background job (Build Like Elias etc.): top card + Now panel
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1461,6 +1498,9 @@ export function UltronPage() {
             <span>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
             <small>{now.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' })}</small>
           </div>
+          <button className="jv-icon" onClick={() => setShowModelSwitch(true)} aria-label="Switch model" title="Show model list">
+            Switch model · {currentModel || 'no model set'}
+          </button>
           <button
             className={`jv-icon ${vision ? 'jv-icon-on' : ''}`}
             onClick={() => setVision((v) => !v)}
@@ -1611,11 +1651,12 @@ export function UltronPage() {
         <aside className={`jv-panel jv-now ${folded.now ? 'jv-folded' : ''}`} aria-label="What Alfred is doing" aria-live="polite">
           <button className="jv-fold" onClick={() => fold('now')} aria-expanded={!folded.now}>
             <h2>Now</h2>
-            <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase}`} />{statusText}</span>
+            <span className="jv-sum"><span className={`jv-pulse jv-pulse-${phase === 'idle' && jobActive(job) && job.state === 'running' ? 'thinking' : phase}`} />{phase === 'idle' && jobActive(job) ? `${job.job}${job.stuck ? ' (stuck)' : ''}` : statusText}</span>
             <ChevronDown className="jv-chev" size={16} aria-hidden />
           </button>
           <div className="jv-body" inert={folded.now}>
           <div>
+            {jobActive(job) && <p className="jv-activity">{job.job}: {jobLine(job)}</p>}
             {stats?.activity && <p className="jv-activity">{stats.activity}</p>}
             <ol className="jv-feed">
               {(stats?.actions ?? []).map((a) => (
@@ -1631,7 +1672,20 @@ export function UltronPage() {
           </div>
         </aside>
 
+      <JobBar job={job} />
         <OutputsPanel folded={!!folded.out} onFold={() => fold('out')} />
+
+        {showModelSwitch && (
+          <ModelSwitch 
+            models={models} 
+            currentRole="chat" 
+            currentModel={currentModel}
+            onPick={(mid) => {
+              setCurrentModel(mid);
+              setShowModelSwitch(false);
+            }}
+          />
+        )}
 
         {stats?.test && (stats.test.state === 'running' || Date.now() / 1000 - (stats.test.end ?? 0) < 3600) && (
           <aside className={`jv-panel jv-test ${folded.test ? 'jv-folded' : ''}`} aria-label="Self test">
